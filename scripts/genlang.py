@@ -26,6 +26,7 @@ import re
 import struct
 import subprocess
 import sys
+import unicodedata
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "internal", "wt", "hudlang_gen.go")
 
@@ -157,6 +158,15 @@ def norm(s):
     return re.sub(r"[\s​]+", "", s).lower()
 
 
+def flags(text):
+    """Go phrase flags: flagGlued when the phrase starts with punctuation, so the
+    space between the name and the phrase may be missing (Turkish ', "%s" ...')."""
+    f = []
+    if not text.startswith("%s") and unicodedata.category(text[0]).startswith("P"):
+        f.append("flagGlued")
+    return " | ".join(f) or "0"
+
+
 def go_str(s):
     out = '"'
     for ch in s:
@@ -247,7 +257,7 @@ def main():
     w.append("// hudPhrases are the kill feed phrases per game language (bit i = HudLanguages[i]).")
     w.append("var hudPhrases = []hudPhrase{")
     for (verb, kind, text), mask in items:
-        w.append(f"\t{{{verb}, phrase{kind.capitalize()}, 0x{mask:06x}, {go_str(text)}}},")
+        w.append(f"\t{{{verb}, phrase{kind.capitalize()}, 0x{mask:06x}, {flags(text)}, {go_str(text)}}},")
     w.append("}")
     w.append("")
     with open(args.out, "w", encoding="utf-8") as f:

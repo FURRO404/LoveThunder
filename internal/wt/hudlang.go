@@ -21,10 +21,18 @@ const (
 	phraseAchieve                   // <who> phrase
 )
 
+// phraseFlag holds what scripts/genlang.py found out about a phrase.
+type phraseFlag uint8
+
+const (
+	flagGlued phraseFlag = 1 << iota // starts with punctuation: the space before it may be missing
+)
+
 type hudPhrase struct {
 	verb  Verb
 	kind  phraseKind
 	langs uint32 // bit i = HudLanguages[i]
+	flags phraseFlag
 	text  string // as the game loads it: tabs and zero-width spaces kept
 }
 
@@ -60,10 +68,14 @@ func buildTemplates(ps []hudPhrase) []hudTemplate {
 	out := make([]hudTemplate, 0, len(ps))
 	for _, p := range ps {
 		body, lit := phrasePattern(p.text)
+		lead := `\s+`
+		if p.flags&flagGlued != 0 {
+			lead = `\s*`
+		}
 		var re string
 		switch p.kind {
 		case phrasePair:
-			re = `^(.+?)\s+` + body + `\s+(.+)$`
+			re = `^(.+?)` + lead + body + `\s+(.+)$`
 		case phraseAchieve:
 			if strings.HasPrefix(p.text, "%s") {
 				// the line starts with the actor, then the "%s" text: the actor is one
@@ -73,7 +85,7 @@ func buildTemplates(ps []hudPhrase) []hudTemplate {
 			}
 			fallthrough
 		default:
-			re = `^(.+?)\s+` + body + `$`
+			re = `^(.+?)` + lead + body + `$`
 		}
 		out = append(out, hudTemplate{hudPhrase: p, re: regexp.MustCompile(re), lit: lit, size: utf8.RuneCountInString(p.text)})
 	}

@@ -258,3 +258,25 @@ func TestCrossLanguageName(t *testing.T) {
 		t.Error("wellFormed")
 	}
 }
+
+// A phrase that starts with punctuation may follow the name with no space.
+func TestGluedPhrase(t *testing.T) {
+	for _, c := range []struct{ msg, actor, award string }{
+		{"Me, \"Ace\" başarımını kazandı", "Me", "Ace"},
+		{"=TAG= Me , \"Ace\" başarımını kazandı", "Me", "Ace"},
+		{"Me ¡has asestado el golpe final!", "Me", ""},
+		{"Me¡has asestado el golpe final!", "Me", ""},
+	} {
+		l, ok := ParseLine(c.msg)
+		if !ok || l.Verb != VerbAchieved || l.Actor != c.actor || c.award != "" && l.Victim != c.award {
+			t.Errorf("%q: got %+v %v", c.msg, l, ok)
+		}
+	}
+	tr := NewTracker(nick("Me"))
+	now := time.Now()
+	startBattle(t, tr, now)
+	tr.Hud(HudMsg{}, now)
+	if got := types(tr.Hud(HudMsg{Damage: []HudLine{{ID: 1, Msg: "Me, \"Ace\" başarımını kazandı"}}}, now)); got != "achievement" {
+		t.Errorf("got %q", got)
+	}
+}
