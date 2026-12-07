@@ -66,12 +66,9 @@ func main() {
 	if err := dirs.Ensure(); err != nil {
 		log.Fatalf("cannot create %s: %v", dirs.State, err)
 	}
-	ring, rot, err := logx.Setup(dirs.LogFile(), 300)
-	if err != nil {
-		log.Printf("no log file (%v), logging to stderr only", err)
-	}
-	defer rot.Close()
-	// one copy per user: a second launch opens the running panel and exits
+	// one copy per user: a second launch opens the running panel and exits. The log file
+	// is opened only after the lock, so a second launch never rotates or writes the
+	// running copy's log.
 	lock, err := instance.Acquire(dirs.LockFile())
 	if errors.Is(err, instance.ErrRunning) {
 		if err := instance.Handoff(dirs.InstanceFile(), handoffWait, openBrowser); err != nil {
@@ -84,6 +81,11 @@ func main() {
 		log.Fatalf("single-instance lock %s: %v", dirs.LockFile(), err)
 	}
 	defer lock.Release()
+	ring, rot, err := logx.Setup(dirs.LogFile(), 300)
+	if err != nil {
+		log.Printf("no log file (%v), logging to stderr only", err)
+	}
+	defer rot.Close()
 
 	var migrated string
 	if *cfgPath == "" {

@@ -270,6 +270,10 @@ func TestSecondLaunchOpensPanel(t *testing.T) {
 	if got := r.opened(); !strings.HasPrefix(got, "http://127.0.0.1:") {
 		t.Fatalf("second launch opened %q\n%s", got, out.String())
 	}
+	logFile := filepath.Join(r.dir, "state", "LoveThunder", "logs", "lovethunder.log")
+	if b, _ := os.ReadFile(logFile); strings.Contains(string(b), "already running") {
+		t.Fatalf("the second launch wrote to the running copy's log:\n%s", b)
+	}
 	select {
 	case err := <-exited:
 		t.Fatalf("first copy died: %v", err)
