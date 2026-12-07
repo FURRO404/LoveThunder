@@ -14,6 +14,8 @@ type Tracker struct {
 
 	LastEvt, LastDmg int64
 	baselined        bool
+	hudLines         int // new HUD lines seen since the start
+	hudParsed        int // of those, lines the parser understood
 
 	inBattle    bool
 	generation  int64
@@ -48,7 +50,8 @@ func (t *Tracker) Streak() int { return t.streak }
 // Reset forgets everything (game closed).
 func (t *Tracker) Reset() {
 	nick, idle, grace := t.Nick, t.IdleAfter, t.LeaveGrace
-	*t = Tracker{Nick: nick, IdleAfter: idle, LeaveGrace: grace}
+	seen, parsed := t.hudLines, t.hudParsed // kept for the diagnostics hint
+	*t = Tracker{Nick: nick, IdleAfter: idle, LeaveGrace: grace, hudLines: seen, hudParsed: parsed}
 }
 
 func (t *Tracker) nick() string {
@@ -131,11 +134,17 @@ func (t *Tracker) Hud(h HudMsg, now time.Time) []Event {
 	return out
 }
 
+// HudCounts returns how many new HUD lines were seen and how many of them parsed.
+// Many lines with none parsed usually means the game is not in English.
+func (t *Tracker) HudCounts() (seen, parsed int) { return t.hudLines, t.hudParsed }
+
 func (t *Tracker) line(msg string, now time.Time) []Event {
+	t.hudLines++
 	p, ok := ParseLine(msg)
 	if !ok {
 		return nil
 	}
+	t.hudParsed++
 	nick := t.nick()
 	me := func(s string) bool { return SameName(s, nick) }
 	ev := func(typ string) Event { return Event{Type: typ, Text: msg, Time: now, Target: t.army} }

@@ -39,6 +39,7 @@ type Diagnostics struct {
 	Engine    rules.State            `json:"engine"`
 	Autostart AutostartStatus        `json:"autostart"`
 	Update    update.Result          `json:"update"`
+	Hints     []string               `json:"hints"`  // likely causes when nothing happens
 	Log       []string               `json:"log"`    // app log (file / stderr), newest last
 	Events    []string               `json:"events"` // panel live log, newest last
 }
@@ -54,6 +55,7 @@ func (a *App) Diagnostics() Diagnostics {
 		Lovense: a.Lovense(), Engine: a.Engine.Snapshot(), Autostart: a.AutostartState(),
 		Update: a.Updater.Status(), Log: []string{}, Events: []string{},
 	}
+	d.Hints = hints(d.WT, a.nickname())
 	if a.Dirs.State != "" {
 		d.Paths["state"], d.Paths["logs"], d.Paths["logFile"] = a.Dirs.State, a.Dirs.Logs, a.Dirs.LogFile()
 		d.Paths["lock"] = a.Dirs.LockFile()
@@ -81,6 +83,12 @@ func (d Diagnostics) Text() string {
 	fmt.Fprintf(&b, "Love Thunder diagnostics, %s\n\n", d.Generated.Format(time.RFC3339))
 	fmt.Fprintf(&b, "version   %s (%s)\nsystem    %s/%s, flatpak=%v\npanel     %s (bind %s)\nverbose   %v\n",
 		d.Version, d.Go, d.OS, d.Arch, d.Flatpak, d.PanelURL, d.Bind, d.Verbose)
+	if len(d.Hints) > 0 {
+		b.WriteString("\n== hints\n")
+		for _, h := range d.Hints {
+			b.WriteString("  - " + h + "\n")
+		}
+	}
 	keys := make([]string, 0, len(d.Paths))
 	for k := range d.Paths {
 		keys = append(keys, k)
@@ -116,6 +124,22 @@ func (d Diagnostics) Text() string {
 		b.WriteString("  " + l + "\n")
 	}
 	return b.String()
+}
+
+// hudHintMin is how many HUD lines must go unparsed before the language hint shows.
+const hudHintMin = 5
+
+// hints explains the usual reasons why no game events arrive.
+func hints(st wt.Status, nick string) []string {
+	h := []string{}
+	if st.HudLines >= hudHintMin && st.HudParsed == 0 {
+		h = append(h, fmt.Sprintf("No events seen: 8111 sent %d HUD lines and none were understood. "+
+			"Love Thunder reads the English kill feed only. Set the War Thunder game language to English.", st.HudLines))
+	}
+	if st.Connected && strings.TrimSpace(nick) == "" {
+		h = append(h, "No nickname set: your kills, deaths and damage cannot be told apart from other players'.")
+	}
+	return h
 }
 
 func oneLine(s string, n int) string {

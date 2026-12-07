@@ -410,3 +410,14 @@ func TestBattleEndIsNotLeftVehicle(t *testing.T) {
 		t.Fatalf("battle end fired %q", got)
 	}
 }
+
+func TestHudCountsUnknownLanguage(t *testing.T) {
+	tr := NewTracker(nick("PlayerOne"))
+	now := time.Now()
+	startBattle(t, tr, now)
+	tr.Hud(HudMsg{}, now)
+	tr.Hud(HudMsg{Damage: []HudLine{{ID: 1, Msg: "xx yy zz"}, {ID: 2, Msg: "PlayerOne (Tiger H1) destroyed E (T-34)"}}}, now)
+	if seen, parsed := tr.HudCounts(); seen != 2 || parsed != 1 {
+		t.Fatalf("seen %d parsed %d", seen, parsed)
+	}
+}

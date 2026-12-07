@@ -30,6 +30,9 @@ War Thunder  --GET 127.0.0.1:8111-->  Love Thunder  --POST /command-->  Lovense 
 
 1. **War Thunder:** turn on the game's web map server (the `allowWebUi` option, off by default).
    Check that `http://127.0.0.1:8111` opens a map page while you are in a battle.
+   **Set the game language to English.** Kills, deaths, fires and damage come from the HUD kill
+   feed, and Love Thunder only understands its English text. In another language the game still
+   connects, but those events never fire (the diagnostics page then shows a "No events seen" hint).
 2. **Lovense:** open Lovense Remote (PC) or Lovense Connect and pair your toy.
    - PC app: the default `127.0.0.1`, port `30010`, HTTPS (uses `https://127-0-0-1.lovense.club:30010`).
    - Phone: Lovense Remote > Discover > Game Mode > Enable LAN. Put the Local IP and port it shows
@@ -90,8 +93,11 @@ Folders are created owner-only. If an old build left a `config.json` beside the 
 - **Diagnostics** (panel footer link, or `lovethunder -diagnose`) shows the version, OS, paths,
   8111 reachability and the last answer per 8111 path, the Lovense link and toy list, the rule
   engine state (STOP latch, running cooldowns, enabled rules), and the recent app and panel log.
+  A **hints** section names likely causes when nothing happens, such as HUD lines that arrive but
+  are not understood (game not in English) or a missing nickname.
   **Copy diagnostics** copies a redacted version: tokens, IP addresses (127.0.0.1 kept), host
-  names, toy ids, your nickname and your home folder are replaced. Check it before you paste it.
+  names, toy ids and toy names, your nickname, other players' names and squad tags in HUD lines,
+  and your home folder are replaced. Check it before you paste it.
   `-diagnose` never sends a toy command and does not need the app to be running.
 
 ### Tray icon
@@ -272,7 +278,8 @@ and a Flatpak bundle.
 
 ## Limits and unknowns
 
-- Kills, fires and damage come from the English HUD kill feed. Other game languages will not match.
+- Kills, fires and damage come from the English HUD kill feed. Other game languages will not match;
+  set the game to English. No verified text for other languages is known yet, so none is guessed.
 - Your nickname must be set; the API does not say which player you are.
 - `/hudmsg` phrasing beyond `destroyed` (shot down, set afire, critically/severely damaged,
   has crashed, has been wrecked, has achieved) and the `/mission.json` end values

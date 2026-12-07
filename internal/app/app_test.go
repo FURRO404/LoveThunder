@@ -459,3 +459,15 @@ func TestRedactPlayersInHudBody(t *testing.T) {
 		t.Errorf("redacted too much: %s", got)
 	}
 }
+
+func TestHints(t *testing.T) {
+	if h := hints(wt.Status{Connected: true, HudLines: 12, HudParsed: 0}, "Me"); len(h) != 1 || !strings.Contains(h[0], "English") {
+		t.Fatalf("want the language hint, got %q", h)
+	}
+	if h := hints(wt.Status{Connected: true, HudLines: 12, HudParsed: 3}, "Me"); len(h) != 0 {
+		t.Fatalf("no hint expected, got %q", h)
+	}
+	if h := hints(wt.Status{Connected: true}, ""); len(h) != 1 || !strings.Contains(h[0], "nickname") {
+		t.Fatalf("want the nickname hint, got %q", h)
+	}
+}

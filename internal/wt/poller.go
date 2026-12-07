@@ -19,6 +19,8 @@ type Status struct {
 	Streak    int       `json:"streak"`
 	Error     string    `json:"error,omitempty"`
 	LastOK    time.Time `json:"lastOk"`
+	HudLines  int       `json:"hudLines"`  // new HUD lines seen
+	HudParsed int       `json:"hudParsed"` // of those, lines the (English) parser understood
 }
 
 // Response is the last answer to one 8111 path, kept for diagnostics.
@@ -154,7 +156,9 @@ func (p *Poller) Poll(ctx context.Context) error {
 
 	p.mu.Lock()
 	p.fails = 0
-	p.status = Status{Connected: true, InBattle: t.InBattle(), Army: t.Army(), Streak: t.Streak(), LastOK: now}
+	seen, parsed := t.HudCounts()
+	p.status = Status{Connected: true, InBattle: t.InBattle(), Army: t.Army(), Streak: t.Streak(), LastOK: now,
+		HudLines: seen, HudParsed: parsed}
 	p.mu.Unlock()
 	for _, e := range evs {
 		if p.Out != nil {
@@ -170,7 +174,8 @@ func (p *Poller) fail(err error) {
 	p.fails++
 	gone := p.fails == limit
 	if p.fails >= limit || !p.status.Connected {
-		p.status = Status{Connected: false, Error: err.Error(), LastOK: p.status.LastOK}
+		p.status = Status{Connected: false, Error: err.Error(), LastOK: p.status.LastOK,
+			HudLines: p.status.HudLines, HudParsed: p.status.HudParsed}
 	} else {
 		p.status.Error = err.Error() // a hiccup: keep the battle state
 	}
