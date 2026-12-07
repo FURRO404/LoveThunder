@@ -369,3 +369,44 @@ func TestPollerHiccupKeepsBattle(t *testing.T) {
 		t.Fatalf("still in battle after %d failures: %+v", p.ResetAfter, p.Status())
 	}
 }
+
+// the kill cam keeps the dead vehicle valid for a while: its later disappearance is
+// the same death, not a left_vehicle
+func TestKillCamIsNotLeftVehicle(t *testing.T) {
+	tr := NewTracker(nick("PlayerOne"))
+	now := time.Now()
+	startBattle(t, tr, now)
+	tr.Hud(HudMsg{}, now)
+	full, _ := ParseIndicators(fixture(t, "indicators_tank.json"))
+	gone, _ := ParseIndicators(fixture(t, "invalid.json"))
+	tr.Indicators(full, now)
+	tr.Hud(HudMsg{Damage: []HudLine{{ID: 1, Msg: "X (KV-2) destroyed PlayerOne (Tiger H1)"}}}, now.Add(time.Second))
+	tr.Indicators(full, now.Add(8*time.Second)) // kill cam
+	tr.Indicators(gone, now.Add(9*time.Second))
+	if got := types(tr.Indicators(gone, now.Add(15*time.Second))); got != "" {
+		t.Fatalf("death fired again as %q", got)
+	}
+	// next vehicle: leaving it without a death is a left_vehicle again
+	tr.Indicators(full, now.Add(30*time.Second))
+	tr.Indicators(gone, now.Add(31*time.Second))
+	if got := types(tr.Indicators(gone, now.Add(35*time.Second))); got != "left_vehicle" {
+		t.Fatalf("want left_vehicle, got %q", got)
+	}
+}
+
+func TestBattleEndIsNotLeftVehicle(t *testing.T) {
+	tr := NewTracker(nick("PlayerOne"))
+	now := time.Now()
+	startBattle(t, tr, now)
+	full, _ := ParseIndicators(fixture(t, "indicators_tank.json"))
+	gone, _ := ParseIndicators(fixture(t, "invalid.json"))
+	tr.Mission(Mission{Status: "running"}, now)
+	tr.Indicators(full, now)
+	if got := types(tr.Mission(Mission{Status: "success"}, now.Add(time.Second))); got != "win" {
+		t.Fatalf("want win, got %q", got)
+	}
+	tr.Indicators(gone, now.Add(2*time.Second))
+	if got := types(tr.Indicators(gone, now.Add(8*time.Second))); got != "" {
+		t.Fatalf("battle end fired %q", got)
+	}
+}

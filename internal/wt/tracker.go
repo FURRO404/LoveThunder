@@ -27,6 +27,8 @@ type Tracker struct {
 	lastAct     time.Time
 	lastIdle    time.Time
 	lowFuel     bool
+	dead        bool // died in this vehicle: its disappearance is not a left_vehicle
+	ended       bool // the mission has a result: the vehicle goes away with the battle
 }
 
 // NewTracker returns a tracker with default timings.
@@ -62,6 +64,7 @@ func (t *Tracker) MapInfo(m MapInfo, now time.Time) []Event {
 	if m.Valid && !t.inBattle {
 		t.inBattle = true
 		t.streak = 0
+		t.dead, t.ended = false, false
 		t.lastAct = now
 		// ids may restart per battle: read from 0 again, without firing old lines
 		t.LastEvt, t.LastDmg, t.baselined = 0, 0, false
@@ -80,10 +83,17 @@ func (t *Tracker) MapInfo(m MapInfo, now time.Time) []Event {
 func (t *Tracker) Mission(m Mission, now time.Time) []Event {
 	prev := t.missionStat
 	t.missionStat = m.Status
+	st := strings.ToLower(m.Status)
+	if st != "" && st != "running" {
+		t.ended = true
+		t.leftAt = time.Time{}
+	} else if st == "running" {
+		t.ended = false
+	}
 	if prev == m.Status || prev == "" {
 		return nil
 	}
-	switch strings.ToLower(m.Status) {
+	switch st {
 	case "success", "win", "victory":
 		return []Event{{Type: EvWin, Time: now}}
 	case "fail", "failed", "loss", "defeat":
@@ -193,6 +203,7 @@ func (t *Tracker) death(e Event) []Event {
 	}
 	t.lastDeath = e.Time
 	t.leftAt = time.Time{}
+	t.dead = true
 	e.Streak = t.streak
 	t.streak = 0
 	return []Event{e}
@@ -202,6 +213,9 @@ func (t *Tracker) death(e Event) []Event {
 func (t *Tracker) Indicators(ind Indicators, now time.Time) []Event {
 	var out []Event
 	valid := ind.Valid()
+	if valid && !t.vehValid {
+		t.dead = false // a new vehicle
+	}
 	if valid {
 		if a := ind.Army(); a != "" {
 			t.army = a
@@ -220,7 +234,7 @@ func (t *Tracker) Indicators(ind Indicators, now time.Time) []Event {
 		}
 		t.leftAt = time.Time{}
 	}
-	if !valid && t.vehValid && t.inBattle {
+	if !valid && t.vehValid && t.inBattle && !t.dead && !t.ended {
 		t.leftAt = now
 	}
 	if !valid {
@@ -230,7 +244,7 @@ func (t *Tracker) Indicators(ind Indicators, now time.Time) []Event {
 	// left the vehicle without a death line arriving in the grace window
 	if !t.leftAt.IsZero() && now.Sub(t.leftAt) >= t.LeaveGrace {
 		t.leftAt = time.Time{}
-		if t.lastDeath.IsZero() || now.Sub(t.lastDeath) > t.LeaveGrace+2*time.Second {
+		if !t.dead && !t.ended {
 			out = append(out, Event{Type: EvLeftVehicle, Target: t.army, Time: now})
 			t.streak = 0
 		}
