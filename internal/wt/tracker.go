@@ -32,7 +32,7 @@ type Tracker struct {
 	lastIdle    time.Time
 	lowFuel     bool
 	dead        bool // died in this vehicle: its disappearance is not a left_vehicle
-	exited      bool // a "left the vehicle" line already gave the left_vehicle event
+	exited      bool // left_vehicle already fired for this vehicle (line or grace timer)
 	ended       bool // the mission has a result: the vehicle goes away with the battle
 }
 
@@ -276,7 +276,8 @@ func (t *Tracker) Indicators(ind Indicators, now time.Time) []Event {
 	// left the vehicle without a death line arriving in the grace window
 	if !t.leftAt.IsZero() && now.Sub(t.leftAt) >= t.LeaveGrace {
 		t.leftAt = time.Time{}
-		if !t.dead && !t.ended {
+		if !t.dead && !t.ended && !t.exited {
+			t.exited = true // a late "left the vehicle" line must not fire it again
 			out = append(out, Event{Type: EvLeftVehicle, Target: t.army, Time: now})
 			t.streak = 0
 		}

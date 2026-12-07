@@ -421,3 +421,22 @@ func TestHudCountsUnknownLanguage(t *testing.T) {
 		t.Fatalf("seen %d parsed %d", seen, parsed)
 	}
 }
+
+func TestLeftVehicleOnce(t *testing.T) {
+	tr := NewTracker(nick("PlayerOne"))
+	now := time.Now()
+	startBattle(t, tr, now)
+	tr.Hud(HudMsg{}, now)
+	full, _ := ParseIndicators(fixture(t, "indicators_tank.json"))
+	gone, _ := ParseIndicators(fixture(t, "invalid.json"))
+	tr.Indicators(full, now)
+	tr.Indicators(gone, now.Add(time.Second))
+	if got := types(tr.Indicators(gone, now.Add(4*time.Second))); got != "left_vehicle" {
+		t.Fatalf("want left_vehicle after the grace time, got %q", got)
+	}
+	// the line arrives late: no second event
+	evs := tr.Hud(HudMsg{Damage: []HudLine{{ID: 1, Msg: "PlayerOne (Tiger H1) left the vehicle"}}}, now.Add(5*time.Second))
+	if got := types(evs); got != "" {
+		t.Fatalf("left_vehicle fired twice: %q", got)
+	}
+}
