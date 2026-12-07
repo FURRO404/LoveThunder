@@ -1,5 +1,7 @@
 # Build:  flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.lovethunder.LoveThunder.yml
-# Run:    flatpak run io.github.lovethunder.LoveThunder -open
+# Bundle: flatpak-builder --repo=repo --force-clean build-dir packaging/flatpak/io.github.lovethunder.LoveThunder.yml
+#         flatpak build-bundle repo LoveThunder.flatpak io.github.lovethunder.LoveThunder
+# Run:    flatpak run io.github.lovethunder.LoveThunder   (or "Love Thunder" in the app menu)
 app-id: io.github.lovethunder.LoveThunder
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
@@ -34,6 +36,7 @@ modules:
       - install -Dm755 lovethunder /app/bin/lovethunder
       - install -Dm644 packaging/linux/io.github.lovethunder.LoveThunder.desktop /app/share/applications/io.github.lovethunder.LoveThunder.desktop
       - install -Dm644 packaging/linux/io.github.lovethunder.LoveThunder.svg /app/share/icons/hicolor/scalable/apps/io.github.lovethunder.LoveThunder.svg
+      - for s in 64 128 256 512; do install -Dm644 packaging/linux/icons/${s}x${s}/io.github.lovethunder.LoveThunder.png /app/share/icons/hicolor/${s}x${s}/apps/io.github.lovethunder.LoveThunder.png; done
       - install -Dm644 packaging/linux/io.github.lovethunder.LoveThunder.metainfo.xml /app/share/metainfo/io.github.lovethunder.LoveThunder.metainfo.xml
     sources:
       - type: dir
@@ -43,3 +46,4 @@ modules:
           - dist
           - build-dir
           - .flatpak-builder
+          - repo

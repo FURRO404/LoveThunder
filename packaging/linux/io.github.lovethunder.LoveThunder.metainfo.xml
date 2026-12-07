@@ -2,21 +2,68 @@
 <component type="desktop-application">
   <id>io.github.lovethunder.LoveThunder</id>
   <name>Love Thunder</name>
-  <summary>War Thunder events to Lovense toys</summary>
+  <summary>Turn War Thunder battle events into Lovense toy actions</summary>
+  <developer id="io.github.furro404">
+    <name>Love Thunder contributors</name>
+  </developer>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <content_rating type="oars-1.1">
     <content_attribute id="sex-themes">intense</content_attribute>
   </content_rating>
   <description>
-    <p>A small background app that reads the War Thunder localhost:8111 telemetry
-    (kills, damage, fires, deaths, G-load, wins and losses) and drives Lovense toys
-    through the Lovense local API. A web panel on localhost lets you edit rules,
-    test each action, watch a live log and hit a panic STOP.</p>
+    <p>
+      Love Thunder is a small tray app for adults (18+). It reads the telemetry that
+      War Thunder serves on localhost:8111 while the game runs (kills, damage, fires,
+      deaths, G-load, wins and losses) and drives Lovense toys through the Lovense
+      local API of Lovense Remote or Connect.
+    </p>
+    <p>A web panel on this computer lets you:</p>
+    <ul>
+      <li>edit the rules that map game events to vibration patterns</li>
+      <li>test every action and simulate events without the game</li>
+      <li>watch a live log, and set a strength cap and an intensity</li>
+      <li>stop everything at once with a big STOP button</li>
+    </ul>
+    <p>
+      The kill feed is understood in every game language. Love Thunder is an
+      unofficial fan project, not affiliated with or endorsed by Gaijin Entertainment
+      or Lovense.
+    </p>
   </description>
   <launchable type="desktop-id">io.github.lovethunder.LoveThunder.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The control panel during a battle</caption>
+      <image>https://raw.githubusercontent.com/FURRO404/LoveThunder/main/packaging/screenshots/panel.png</image>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/FURRO404/LoveThunder</url>
+  <url type="bugtracker">https://github.com/FURRO404/LoveThunder/issues</url>
+  <url type="vcs-browser">https://github.com/FURRO404/LoveThunder</url>
+  <url type="contribute">https://github.com/FURRO404/LoveThunder/blob/main/CONTRIBUTING.md</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#f4c1d3</color>
+    <color type="primary" scheme_preference="dark">#1e2026</color>
+  </branding>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <keywords>
+    <keyword>War Thunder</keyword>
+    <keyword>Lovense</keyword>
+  </keywords>
   <releases>
-    <release version="0.1.0" date="2026-12-06"/>
+    <release version="0.1.0" date="2026-12-06">
+      <description>
+        <p>First release.</p>
+        <ul>
+          <li>Rules that turn kills, damage, fires, deaths, G-load and battle results into toy actions</li>
+          <li>The kill feed is read in every War Thunder language, with an optional language setting</li>
+          <li>Tray icon, local control panel, STOP button, strength cap and intensity</li>
+        </ul>
+      </description>
+    </release>
   </releases>
 </component>

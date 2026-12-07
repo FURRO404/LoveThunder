@@ -1,9 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Love Thunder
+GenericName=Game event to toy bridge
 Comment=War Thunder events to Lovense toys, with a local control panel
+# starts the tray app; when it already runs, this opens its panel
 Exec=lovethunder -open
 Icon=io.github.lovethunder.LoveThunder
 Terminal=false
+StartupNotify=false
 Categories=Game;Utility;
-Keywords=War Thunder;Lovense;
+Keywords=War Thunder;Lovense;tray;
