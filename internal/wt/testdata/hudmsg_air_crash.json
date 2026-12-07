@@ -1,0 +1,7 @@
+{"events":[],
+"damage":[
+{ "id": 10, "msg": "PlayerOne (Bf 109 F-4) shot down Enemy_6 (Spitfire Mk Vb)", "sender": "", "enemy": false, "mode": "", "time": 120 },
+{ "id": 11, "msg": "Enemy_7 (P-47D-28) severely damaged PlayerOne (Bf 109 F-4)", "sender": "", "enemy": true, "mode": "", "time": 130 },
+{ "id": 12, "msg": "Enemy_7 (P-47D-28) shot down PlayerOne (Bf 109 F-4)", "sender": "", "enemy": true, "mode": "", "time": 133 },
+{ "id": 13, "msg": "PlayerOne (Bf 109 F-4) has crashed.", "sender": "", "enemy": false, "mode": "", "time": 134 }
+]}

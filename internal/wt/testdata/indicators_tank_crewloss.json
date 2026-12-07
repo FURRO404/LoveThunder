@@ -1,0 +1,12 @@
+{"valid": true, "army": "tank",
+"type": "tankModels/uk_fv721_fox",
+"stabilizer": -1.000000,
+"gear": 5.000000,
+"speed": 12.000000,
+"rpm": 500.000000,
+"first_stage_ammo": -1.000000,
+"crew_total": 3.000000,
+"crew_current": 1.000000,
+"crew_distance": 1.000000,
+"gunner_state": 0.000000,
+"driver_state": 0.000000}

@@ -1,0 +1,12 @@
+{"events":[
+{ "id": 1, "msg": "=TAG= PlayerOne has achieved \"Tank Rescuer\"", "sender": "", "enemy": false, "mode": "", "time": 40 }
+],
+"damage":[
+{ "id": 2, "msg": "=TAG= PlayerOne (Tiger H1) destroyed Enemy_1 (T-34 (1942))", "sender": "", "enemy": false, "mode": "", "time": 31 },
+{ "id": 3, "msg": "=TAG= PlayerOne (Tiger H1) set afire Enemy_2 (KV-1)", "sender": "", "enemy": false, "mode": "", "time": 35 },
+{ "id": 4, "msg": "Someone (Pz.IV H) destroyed Enemy_3 (M4A2)", "sender": "", "enemy": false, "mode": "", "time": 37 },
+{ "id": 5, "msg": "=TAG= PlayerOne (Tiger H1) shot down Enemy_4 (IL-2)", "sender": "", "enemy": false, "mode": "", "time": 52 },
+{ "id": 6, "msg": "Enemy_5 (SU-152) critically damaged =TAG= PlayerOne (Tiger H1)", "sender": "", "enemy": true, "mode": "", "time": 60 },
+{ "id": 7, "msg": "Enemy_5 (SU-152) set afire =TAG= PlayerOne (Tiger H1)", "sender": "", "enemy": true, "mode": "", "time": 61 },
+{ "id": 8, "msg": "Enemy_5 (SU-152) destroyed =TAG= PlayerOne (Tiger H1)", "sender": "", "enemy": true, "mode": "", "time": 63 }
+]}
