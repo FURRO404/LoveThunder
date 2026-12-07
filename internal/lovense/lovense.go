@@ -105,6 +105,7 @@ type HTTP struct {
 	BaseURL  func() string
 	Platform string
 	Client   *http.Client
+	Debugf   func(format string, args ...any) // verbose log, may be nil
 }
 
 // BaseURL builds the /command base from host, port and https flag.
@@ -149,10 +150,12 @@ func (h *HTTP) post(ctx context.Context, body any) (response, error) {
 	req.Header.Set("X-platform", h.Platform)
 	resp, err := h.Client.Do(req)
 	if err != nil {
+		h.debug("lovense %s: %v", b, err)
 		return r, err
 	}
 	defer resp.Body.Close()
 	rb, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	h.debug("lovense %s -> HTTP %d %.300s", b, resp.StatusCode, rb)
 	if err != nil {
 		return r, err
 	}
@@ -166,6 +169,12 @@ func (h *HTTP) post(ctx context.Context, body any) (response, error) {
 		return r, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	return r, nil
+}
+
+func (h *HTTP) debug(format string, args ...any) {
+	if h.Debugf != nil {
+		h.Debugf(format, args...)
+	}
 }
 
 // Send posts one command.

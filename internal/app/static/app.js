@@ -82,6 +82,7 @@ function fillSettings() {
   $("s-cap").value = s.cap; $("o-cap").textContent = pct(s.cap);
   $("s-maxdur").value = s.maxDurationSec; $("s-minint").value = s.minIntervalMs;
   $("s-presets").checked = s.allowPresets;
+  $("v-enabled").checked = !!cfg.verboseLog;
   $("c-nick").value = cfg.wt.nickname || "";
   $("c-wthost").value = cfg.wt.host; $("c-wtport").value = cfg.wt.port;
   const L = cfg.lovense;
@@ -302,6 +303,7 @@ $("update-dismiss").addEventListener("click", () => {
   updateHidden = $("update-text").textContent.split(" ")[2]; sessionStorage.setItem("lt-update-hidden", updateHidden);
   $("update-banner").classList.add("hidden");
 });
+$("v-enabled").addEventListener("change", () => { cfg.verboseLog = $("v-enabled").checked; save(); });
 $("up-enabled").addEventListener("change", () => { cfg.updateCheck = $("up-enabled").checked; save(); });
 $("up-now").addEventListener("click", async () => {
   $("up-detail").textContent = "checking...";

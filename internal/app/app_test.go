@@ -1,15 +1,21 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"lovethunder/internal/config"
+	"lovethunder/internal/logx"
+	"lovethunder/internal/lovense"
 	"lovethunder/internal/rules"
+	"lovethunder/internal/wt"
 )
 
 func newTest(t *testing.T) (*App, http.Handler) {
@@ -257,5 +263,77 @@ func TestUpdateAPI(t *testing.T) {
 	}
 	if w := do(h, "GET", "/api/status", "", false, host); !strings.Contains(w.Body.String(), `"latest":"v9.9.9"`) {
 		t.Fatalf("status: %s", w.Body)
+	}
+}
+
+func TestDiagnostics(t *testing.T) {
+	game := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/map_info.json" {
+			w.Write([]byte(`{"valid":false}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer game.Close()
+	a, h := newTest(t)
+	host := "127.0.0.1:8112"
+	_, port, _ := net.SplitHostPort(game.Listener.Addr().String())
+	c := a.Config()
+	c.WT.Nickname = "PlayerOne"
+	c.WT.Port, _ = strconv.Atoi(port)
+	c.Lovense.Host = "192.168.1.50"
+	b, _ := json.Marshal(c)
+	if w := do(h, "PUT", "/api/config", string(b), true, host); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	a.Poller.Out = nil
+	a.Poller.Poll(context.Background())
+	a.mu.Lock()
+	a.lov = LovenseStatus{Mode: "local", URL: "https://192-168-1-50.lovense.club:30010", OK: true,
+		Toys: []lovense.Toy{{ID: "c4a1b2c3d4e5", Name: "lush", Connected: true}}}
+	a.mu.Unlock()
+	a.LogLines = func() []string { return []string{"2026/12/06 info: PlayerOne joined from 192.168.1.50"} }
+	a.Simulate(wt.Event{Type: "kill", Target: "ground", Text: "PlayerOne destroyed T-34"})
+
+	w := do(h, "GET", "/api/diagnostics", "", false, host)
+	var d Diagnostics
+	if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil || d.Version == "" || d.OS == "" || !d.WT.Connected ||
+		d.WTLast["/map_info.json"].Body == "" || d.Engine.Rules == 0 || len(d.Lovense.Toys) != 1 {
+		t.Fatalf("json report: %v %+v", err, d)
+	}
+	full := do(h, "GET", "/api/diagnostics?format=text&redact=0", "", false, host).Body.String()
+	if !strings.Contains(full, "PlayerOne") {
+		t.Fatal("unredacted text should be complete")
+	}
+	red := do(h, "GET", "/api/diagnostics?format=text", "", false, host).Body.String()
+	for _, bad := range []string{"PlayerOne", "192.168.1.50", "192-168-1-50", "c4a1b2c3d4e5"} {
+		if strings.Contains(red, bad) {
+			t.Errorf("redacted report still has %q", bad)
+		}
+	}
+	for _, want := range []string{"War Thunder 8111: reachable", "/map_info.json", "rule engine", "<toy1>", "app log", "panel log", "<nickname> destroyed"} {
+		if !strings.Contains(red, want) {
+			t.Errorf("redacted report lacks %q", want)
+		}
+	}
+	if w := do(h, "GET", "/diagnostics.html", "", false, host); w.Code != 200 || !strings.Contains(w.Body.String(), "Copy diagnostics") {
+		t.Fatalf("diagnostics page: %d", w.Code)
+	}
+}
+
+func TestVerboseToggle(t *testing.T) {
+	a, h := newTest(t)
+	defer logx.SetVerbose(false)
+	c := a.Config()
+	c.VerboseLog = true
+	b, _ := json.Marshal(c)
+	if w := do(h, "PUT", "/api/config", string(b), true, "127.0.0.1:8112"); w.Code != 200 || !logx.Verbose() {
+		t.Fatal("verbose not applied")
+	}
+	c.VerboseLog = false
+	b, _ = json.Marshal(c)
+	do(h, "PUT", "/api/config", string(b), true, "127.0.0.1:8112")
+	if logx.Verbose() {
+		t.Fatal("verbose not turned off")
 	}
 }

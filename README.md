@@ -56,6 +56,8 @@ to a real one when you are ready.
 | `-port N` | panel port (default 8112, also in the config) |
 | `-bind ADDR` | panel listen address (default `127.0.0.1`; other values expose the panel, see Safety) |
 | `-mock` | force dry-run, never talk to a real toy |
+| `-verbose` | verbose log: every 8111 answer and Lovense command (also a panel toggle) |
+| `-diagnose` | print a redacted diagnostics report and exit (asks the running copy if there is one) |
 | `-no-tray` | no tray icon, run headless (stop with Ctrl+C / SIGTERM, or the panel) |
 | `-config PATH` | config file (default: see [Files](#files)) |
 
@@ -78,6 +80,19 @@ Love Thunder never writes next to its binary. It uses the per-user folders:
 
 Folders are created owner-only. If an old build left a `config.json` beside the binary or in
 `./LoveThunder/`, it is copied to the new place on first start (the old file is left as is).
+
+### Logs and diagnostics
+
+- The log goes to `<state>/logs/lovethunder.log` (and to the console). It rotates at 1 MB and
+  keeps 3 old files (`.1` .. `.3`). Token-like text is scrubbed before it is written.
+- **Verbose log** (panel App card, `"verboseLog": true`, or `-verbose`) adds every 8111 answer and
+  every Lovense command and reply.
+- **Diagnostics** (panel footer link, or `lovethunder -diagnose`) shows the version, OS, paths,
+  8111 reachability and the last answer per 8111 path, the Lovense link and toy list, the rule
+  engine state (STOP latch, running cooldowns, enabled rules), and the recent app and panel log.
+  **Copy diagnostics** copies a redacted version: tokens, IP addresses (127.0.0.1 kept), host
+  names, toy ids, your nickname and your home folder are replaced. Check it before you paste it.
+  `-diagnose` never sends a toy command and does not need the app to be running.
 
 ### Tray icon
 

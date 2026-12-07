@@ -281,3 +281,50 @@ func TestSecondLaunchOpensPanel(t *testing.T) {
 		t.Error("instance.json left behind after exit")
 	}
 }
+
+func TestDiagnoseFlag(t *testing.T) {
+	r := setup(t)
+	// no running copy: one-off check, read only
+	cmd := exec.Command(r.bin, "-config", r.cfg, "-diagnose")
+	cmd.Env = r.env()
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("-diagnose: %v\n%s", err, out)
+	}
+	s := string(out)
+	for _, want := range []string{"Love Thunder diagnostics", "not running", "War Thunder 8111: NOT reachable", "rule engine", "== paths"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("report lacks %q:\n%s", want, s)
+		}
+	}
+	if c := r.toy.last(); c != nil && c["command"] != "GetToys" {
+		t.Fatalf("-diagnose sent a toy command: %v", c)
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, "state", "LoveThunder", "instance.lock")); !os.IsNotExist(err) {
+		t.Error("-diagnose must not take the lock")
+	}
+
+	// with a running copy: ask it, and its log file exists
+	first, exited, _ := r.start(t, "-no-tray", "-verbose")
+	info := filepath.Join(r.dir, "state", "LoveThunder", "instance.json")
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if _, err := os.Stat(info); err == nil {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("no instance.json")
+		}
+	}
+	cmd = exec.Command(r.bin, "-diagnose")
+	cmd.Env = r.env()
+	out, err = cmd.Output()
+	if err != nil || !strings.Contains(string(out), "from the running copy") || !strings.Contains(string(out), "verbose   true") {
+		t.Fatalf("-diagnose with a running copy: %v\n%s", err, out)
+	}
+	logFile := filepath.Join(r.dir, "state", "LoveThunder", "logs", "lovethunder.log")
+	if b, err := os.ReadFile(logFile); err != nil || !strings.Contains(string(b), "started, panel at") {
+		t.Fatalf("log file: %v\n%s", err, b)
+	}
+	first.Process.Signal(syscall.SIGTERM)
+	r.waitStop(t, exited)
+}

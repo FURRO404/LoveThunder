@@ -4,13 +4,16 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
 	"strconv"
 	"sync"
 	"time"
 
 	"lovethunder/internal/autostart"
 	"lovethunder/internal/config"
+	"lovethunder/internal/logx"
 	"lovethunder/internal/lovense"
+	"lovethunder/internal/paths"
 	"lovethunder/internal/redact"
 	"lovethunder/internal/rules"
 	"lovethunder/internal/state"
@@ -54,6 +57,9 @@ type App struct {
 	Path      string
 	ForceMock bool
 	State     *state.Store
+	Dirs      paths.Dirs      // where config, state and logs live (empty in tests)
+	PanelURL  string          // set by main once the panel listens
+	LogLines  func() []string // recent app log lines for diagnostics, may be nil
 	Updater   *update.Checker
 	Autostart autostart.Manager // nil when this system has no autostart support
 	asMu      sync.Mutex        // one autostart change at a time (the portal may show a dialog)
@@ -78,6 +84,8 @@ func New(path string, forceMock bool) (*App, error) {
 	a := &App{Path: path, ForceMock: forceMock, cfg: cfg, subs: map[chan LogEntry]struct{}{},
 		mock: &lovense.Mock{}, refresh: make(chan struct{}, 1), State: &state.Store{}}
 	a.real = lovense.NewHTTP(a.lovenseURL)
+	a.real.Debugf = logx.Debugf
+	logx.SetVerbose(cfg.VerboseLog)
 	a.Engine = rules.NewEngine(a.mock, nil, cfg.Settings)
 	if rerr := a.Engine.SetRules(cfg.Rules); rerr != nil {
 		a.Logf("error", "config rules invalid, using defaults: %v", rerr)
@@ -85,6 +93,7 @@ func New(path string, forceMock bool) (*App, error) {
 	}
 	a.applyClient()
 	a.Poller = wt.NewPoller(a.wtURL, a.nickname, a.onEvent)
+	a.Poller.Debugf = logx.Debugf
 	a.Updater = &update.Checker{
 		Current: Version,
 		Repo:    func() string { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.UpdateRepo },
@@ -172,6 +181,10 @@ func (a *App) SetConfig(c config.Config) error {
 	a.cfg = c
 	a.mu.Unlock()
 	a.applyClient()
+	if logx.Verbose() != c.VerboseLog {
+		logx.SetVerbose(c.VerboseLog)
+		a.Logf("info", "verbose log %v", c.VerboseLog)
+	}
 	if wasEnabled && !s.Enabled {
 		a.Engine.StopToys(context.Background())
 	}
@@ -193,6 +206,9 @@ func (a *App) RefreshToys() {
 	default:
 	}
 }
+
+// CheckToys asks the toy link for its toys once (read only; used by -diagnose).
+func (a *App) CheckToys(ctx context.Context) { a.checkToys(ctx) }
 
 func (a *App) checkToys(ctx context.Context) {
 	mock := a.mockMode()
@@ -334,6 +350,9 @@ func (a *App) Logf(kind, format string, args ...any) {
 
 func (a *App) add(e LogEntry) {
 	e.Text = redact.Secrets(e.Text)
+	if e.Kind != "skip" || logx.Verbose() {
+		log.Printf("%s: %s", e.Kind, e.Text) // to the log file (and stderr)
+	}
 	a.mu.Lock()
 	a.nextID++
 	e.ID = a.nextID

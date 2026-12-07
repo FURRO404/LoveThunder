@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -20,6 +21,14 @@ type Status struct {
 	LastOK    time.Time `json:"lastOk"`
 }
 
+// Response is the last answer to one 8111 path, kept for diagnostics.
+type Response struct {
+	Time   time.Time `json:"time"`
+	Status int       `json:"status,omitempty"`
+	Error  string    `json:"error,omitempty"`
+	Body   string    `json:"body,omitempty"` // first 2 KB
+}
+
 // Poller polls 8111 and sends events to Out.
 type Poller struct {
 	BaseURL  func() string // e.g. http://127.0.0.1:8111
@@ -27,9 +36,41 @@ type Poller struct {
 	Out      func(Event)
 	Tracker  *Tracker
 	HTTP     *http.Client
+	Debugf   func(format string, args ...any) // verbose log, may be nil
 
 	mu     sync.Mutex
 	status Status
+	last   map[string]Response
+}
+
+// Last returns the last answer per path.
+func (p *Poller) Last() map[string]Response {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make(map[string]Response, len(p.last))
+	for k, v := range p.last {
+		out[k] = v
+	}
+	return out
+}
+
+func (p *Poller) record(path string, r Response) {
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		path = path[:i]
+	}
+	p.mu.Lock()
+	if p.last == nil {
+		p.last = map[string]Response{}
+	}
+	p.last[path] = r
+	p.mu.Unlock()
+	if p.Debugf != nil {
+		if r.Error != "" {
+			p.Debugf("8111 %s: %s", path, r.Error)
+		} else {
+			p.Debugf("8111 %s: HTTP %d, %d bytes", path, r.Status, len(r.Body))
+		}
+	}
 }
 
 // NewPoller makes a poller with sane defaults.
@@ -130,15 +171,21 @@ func (p *Poller) get(ctx context.Context, path string, v any) error {
 	}
 	resp, err := p.HTTP.Do(req)
 	if err != nil {
+		p.record(path, Response{Time: time.Now(), Error: err.Error()})
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: HTTP %d", path, resp.StatusCode)
-	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return err
+	rec := Response{Time: time.Now(), Status: resp.StatusCode, Body: string(b[:min(len(b), 2048)])}
+	if err == nil && resp.StatusCode != http.StatusOK {
+		err = fmt.Errorf("%s: HTTP %d", path, resp.StatusCode)
 	}
-	return json.Unmarshal(b, v)
+	if err == nil {
+		err = json.Unmarshal(b, v)
+	}
+	if err != nil {
+		rec.Error = err.Error()
+	}
+	p.record(path, rec)
+	return err
 }

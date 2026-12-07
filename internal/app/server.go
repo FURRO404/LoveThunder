@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -127,6 +128,20 @@ func (a *App) Handler() http.Handler {
 			res.Error = err.Error()
 		}
 		writeJSON(w, res)
+	})
+	mux.HandleFunc("GET /api/diagnostics", func(w http.ResponseWriter, r *http.Request) {
+		d := a.Diagnostics()
+		q := r.URL.Query()
+		if q.Get("format") != "text" && q.Get("redact") != "1" {
+			writeJSON(w, d)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if q.Get("redact") == "0" {
+			io.WriteString(w, d.Text())
+			return
+		}
+		io.WriteString(w, a.Redacted(d)) // redacted unless asked otherwise
 	})
 	mux.HandleFunc("GET /api/autostart", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.AutostartState()) })
 	mux.HandleFunc("PUT /api/autostart", func(w http.ResponseWriter, r *http.Request) {

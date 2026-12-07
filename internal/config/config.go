@@ -37,6 +37,7 @@ type Config struct {
 	Settings  rules.Settings `json:"settings"`
 	Rules     []rules.Rule   `json:"rules"`
 
+	VerboseLog  bool   `json:"verboseLog"`           // log every 8111 answer and Lovense command
 	UpdateCheck bool   `json:"updateCheck"`          // ask GitHub once a day for a new release (notify only)
 	UpdateRepo  string `json:"updateRepo,omitempty"` // owner/repo, empty = the built-in default
 }

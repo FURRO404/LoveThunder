@@ -26,15 +26,6 @@ type Portal struct {
 	Conn      func() (*dbus.Conn, error) // a private, authenticated session bus connection
 }
 
-// InFlatpak reports whether we run in a Flatpak sandbox.
-func InFlatpak() bool {
-	if os.Getenv("FLATPAK_ID") != "" {
-		return true
-	}
-	_, err := os.Stat("/.flatpak-info")
-	return err == nil
-}
-
 // Method describes the portal.
 func (p *Portal) Method() string {
 	return "Flatpak Background portal (org.freedesktop.portal.Background)"

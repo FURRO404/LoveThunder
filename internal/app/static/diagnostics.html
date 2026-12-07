@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Love Thunder - Diagnostics</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><h1>Diagnostics</h1></div>
+  <div class="pills"><a href="./" class="pill">Back to the panel</a></div>
+</header>
+<main class="single">
+  <div class="card">
+    <div class="card-head">
+      <h2>Report</h2>
+      <div class="actions">
+        <label class="switch small"><input type="checkbox" id="d-full"><span>show unredacted (do not share)</span></label>
+        <button id="d-refresh" class="ghost">Refresh</button>
+        <button id="d-copy" class="primary">Copy diagnostics</button>
+      </div>
+    </div>
+    <p class="hint">"Copy diagnostics" always copies the redacted report: tokens, IP addresses (except 127.0.0.1),
+      host names, toy ids, your nickname and your home folder are replaced. Read it before you paste it anywhere.</p>
+    <p id="d-msg" class="muted"></p>
+    <pre id="d-text" class="diag">loading...</pre>
+  </div>
+</main>
+<script src="diag.js"></script>
+</body>
+</html>

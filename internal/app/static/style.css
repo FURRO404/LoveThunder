@@ -103,3 +103,7 @@ ul.notice { padding-left: 18px; margin: 0 0 14px; max-width: 620px; }
 ul.notice li { margin: 0 0 8px; }
 .banner { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 20px; background: #2a2333; border-bottom: 1px solid var(--accent); }
 .banner a { color: var(--accent2); font-weight: 600; }
+main.single { grid-template-columns: 1fr; }
+pre.diag { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; font: 12px/1.4 ui-monospace, Consolas, monospace; max-height: 70vh; overflow: auto; }
+a.pill { color: var(--text); text-decoration: none; }
+.hint a { color: var(--accent2); }

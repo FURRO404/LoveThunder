@@ -1,0 +1,146 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"lovethunder/internal/autostart"
+	"lovethunder/internal/config"
+	"lovethunder/internal/logx"
+	"lovethunder/internal/redact"
+	"lovethunder/internal/rules"
+	"lovethunder/internal/update"
+	"lovethunder/internal/wt"
+)
+
+// Diagnostics is everything a bug report needs.
+type Diagnostics struct {
+	Generated time.Time              `json:"generated"`
+	Version   string                 `json:"version"`
+	Go        string                 `json:"go"`
+	OS        string                 `json:"os"`
+	Arch      string                 `json:"arch"`
+	Flatpak   bool                   `json:"flatpak"`
+	Paths     map[string]string      `json:"paths"`
+	PanelURL  string                 `json:"panelUrl"`
+	Bind      string                 `json:"bind"`
+	Verbose   bool                   `json:"verboseLog"`
+	WTURL     string                 `json:"wtUrl"`
+	WT        wt.Status              `json:"wt"`
+	WTLast    map[string]wt.Response `json:"wtLastResponses"`
+	Lovense   LovenseStatus          `json:"lovense"`
+	Engine    rules.State            `json:"engine"`
+	Autostart AutostartStatus        `json:"autostart"`
+	Update    update.Result          `json:"update"`
+	Log       []string               `json:"log"`    // app log (file / stderr), newest last
+	Events    []string               `json:"events"` // panel live log, newest last
+}
+
+// Diagnostics collects the report.
+func (a *App) Diagnostics() Diagnostics {
+	d := Diagnostics{
+		Generated: time.Now(), Version: Version, Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Flatpak:  runtime.GOOS == "linux" && autostart.InFlatpak(),
+		Paths:    map[string]string{"config": a.Path},
+		PanelURL: a.PanelURL, Bind: a.Bind(), Verbose: logx.Verbose(),
+		WTURL: a.wtURL(), WT: a.Poller.Status(), WTLast: a.Poller.Last(),
+		Lovense: a.Lovense(), Engine: a.Engine.Snapshot(), Autostart: a.AutostartState(),
+		Update: a.Updater.Status(), Log: []string{}, Events: []string{},
+	}
+	if a.Dirs.State != "" {
+		d.Paths["state"], d.Paths["logs"], d.Paths["logFile"] = a.Dirs.State, a.Dirs.Logs, a.Dirs.LogFile()
+		d.Paths["lock"] = a.Dirs.LockFile()
+	}
+	if exe, err := os.Executable(); err == nil {
+		d.Paths["binary"] = exe
+	}
+	if a.LogLines != nil {
+		d.Log = a.LogLines()
+	}
+	logs := a.Logs()
+	if len(logs) > 150 {
+		logs = logs[len(logs)-150:]
+	}
+	for _, e := range logs {
+		d.Events = append(d.Events, e.Time.Format("15:04:05")+" "+e.Kind+" "+e.Text)
+	}
+	return d
+}
+
+// Text renders the report for a bug report.
+func (d Diagnostics) Text() string {
+	var b strings.Builder
+	j := func(v any) string { x, _ := json.MarshalIndent(v, "  ", "  "); return string(x) }
+	fmt.Fprintf(&b, "Love Thunder diagnostics, %s\n\n", d.Generated.Format(time.RFC3339))
+	fmt.Fprintf(&b, "version   %s (%s)\nsystem    %s/%s, flatpak=%v\npanel     %s (bind %s)\nverbose   %v\n",
+		d.Version, d.Go, d.OS, d.Arch, d.Flatpak, d.PanelURL, d.Bind, d.Verbose)
+	keys := make([]string, 0, len(d.Paths))
+	for k := range d.Paths {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	b.WriteString("\n== paths\n")
+	for _, k := range keys {
+		fmt.Fprintf(&b, "  %-8s %s\n", k, d.Paths[k])
+	}
+	reach := "NOT reachable"
+	if d.WT.Connected {
+		reach = "reachable"
+	}
+	fmt.Fprintf(&b, "\n== War Thunder 8111: %s at %s\n  %s\n", reach, d.WTURL, j(d.WT))
+	paths := make([]string, 0, len(d.WTLast))
+	for p := range d.WTLast {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		r := d.WTLast[p]
+		fmt.Fprintf(&b, "  %s at %s: HTTP %d %s\n    %s\n", p, r.Time.Format("15:04:05"), r.Status, r.Error, oneLine(r.Body, 600))
+	}
+	fmt.Fprintf(&b, "\n== Lovense (%s): ok=%v\n  %s\n", d.Lovense.Mode, d.Lovense.OK, j(d.Lovense))
+	fmt.Fprintf(&b, "\n== rule engine\n  %s\n", j(d.Engine))
+	fmt.Fprintf(&b, "\n== autostart\n  %s\n\n== update check\n  %s\n", j(d.Autostart), j(d.Update))
+	b.WriteString("\n== app log (newest last)\n")
+	for _, l := range d.Log {
+		b.WriteString("  " + l + "\n")
+	}
+	b.WriteString("\n== panel log (newest last)\n")
+	for _, l := range d.Events {
+		b.WriteString("  " + l + "\n")
+	}
+	return b.String()
+}
+
+func oneLine(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > n {
+		s = s[:n] + "..."
+	}
+	return s
+}
+
+// Redacted renders the report with tokens, IP addresses, host names, toy ids, the
+// nickname and the home dir hidden, safe to paste in a public issue.
+func (a *App) Redacted(d Diagnostics) string {
+	s := d.Text()
+	cfg := a.Config()
+	// toy ids are hardware ids
+	for i, t := range d.Lovense.Toys {
+		if t.ID != "" && !strings.HasPrefix(t.ID, "mock-") {
+			s = strings.ReplaceAll(s, t.ID, fmt.Sprintf("<toy%d>", i+1))
+		}
+	}
+	for _, h := range []string{cfg.Lovense.Host, cfg.WT.Host} {
+		if h != "" && net.ParseIP(h) == nil && !config.IsLoopback(h) {
+			s = strings.ReplaceAll(s, h, "<host>")
+		}
+	}
+	home, _ := os.UserHomeDir()
+	return redact.Report(s, redact.Options{Nickname: cfg.WT.Nickname, Home: home})
+}

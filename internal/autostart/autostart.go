@@ -7,7 +7,10 @@
 //   - Windows: a value under HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
 package autostart
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 // AppID is the desktop/Flatpak application id.
 const AppID = "io.github.lovethunder.LoveThunder"
@@ -20,4 +23,13 @@ type Manager interface {
 	Enabled() (bool, error)
 	Set(on bool) error
 	Method() string // a short human description of where it lives
+}
+
+// InFlatpak reports whether we run in a Flatpak sandbox.
+func InFlatpak() bool {
+	if os.Getenv("FLATPAK_ID") != "" {
+		return true
+	}
+	_, err := os.Stat("/.flatpak-info")
+	return err == nil
 }

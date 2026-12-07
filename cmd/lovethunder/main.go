@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"lovethunder/internal/autostart"
 	"lovethunder/internal/config"
 	"lovethunder/internal/instance"
+	"lovethunder/internal/logx"
 	"lovethunder/internal/paths"
 	"lovethunder/internal/state"
 	"lovethunder/internal/tray"
@@ -42,6 +44,8 @@ func main() {
 	open := flag.Bool("open", false, "open the panel in the browser at start (a second launch always opens it)")
 	noTray := flag.Bool("no-tray", false, "no tray icon: run headless (the panel and signals still work)")
 	version := flag.Bool("version", false, "print version and exit")
+	verbose := flag.Bool("verbose", false, "verbose log: every 8111 answer and Lovense command (also a panel toggle)")
+	diagnose := flag.Bool("diagnose", false, "print a redacted diagnostics report and exit (safe to paste in an issue)")
 	flag.Parse()
 	if *version {
 		fmt.Println("lovethunder", app.Version)
@@ -51,9 +55,17 @@ func main() {
 	if dirsErr != nil {
 		log.Fatalf("cannot find a folder for settings and logs: %v", dirsErr)
 	}
+	if *diagnose {
+		os.Exit(runDiagnose(dirs, *cfgPath))
+	}
 	if err := dirs.Ensure(); err != nil {
 		log.Fatalf("cannot create %s: %v", dirs.State, err)
 	}
+	ring, rot, err := logx.Setup(dirs.LogFile(), 300)
+	if err != nil {
+		log.Printf("no log file (%v), logging to stderr only", err)
+	}
+	defer rot.Close()
 	// one copy per user: a second launch opens the running panel and exits
 	lock, err := instance.Acquire(dirs.LockFile())
 	if errors.Is(err, instance.ErrRunning) {
@@ -81,6 +93,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	a.Dirs, a.LogLines = dirs, ring.Lines
+	if *verbose {
+		logx.SetVerbose(true)
+	}
 	if st, err := state.Open(dirs.StateFile()); err != nil {
 		log.Printf("state file %s unreadable, starting fresh: %v", dirs.StateFile(), err)
 		a.State = &state.Store{Path: dirs.StateFile()}
@@ -103,7 +119,12 @@ func main() {
 	}
 	a.SetBind(b)
 	addr := net.JoinHostPort(b, strconv.Itoa(p))
-	url := fmt.Sprintf("http://127.0.0.1:%d/", p)
+	urlHost := "127.0.0.1"
+	if ip := net.ParseIP(b); ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+		urlHost = b // bound to one LAN address only: 127.0.0.1 would not answer
+	}
+	url := "http://" + net.JoinHostPort(urlHost, strconv.Itoa(p)) + "/"
+	a.PanelURL = url
 	if !config.IsLoopback(b) {
 		warnBind(a, b)
 	}
@@ -144,7 +165,6 @@ func main() {
 
 	if !*noTray {
 		if err := tray.Available(trayWait); err != nil {
-			log.Printf("no tray icon, running headless: %v", err)
 			a.Logf("info", "no tray icon (%v), running headless", err)
 		} else {
 			// Stop the tray only after Run has sent Stop to the toys.
@@ -180,6 +200,52 @@ func warnBind(a *app.App, b string) {
 	log.Print(msg)
 	log.Print(strings.Repeat("!", 72))
 	a.Logf("error", "%s", msg)
+}
+
+// runDiagnose prints the report. With a running copy it asks that copy (live state and log);
+// otherwise it loads the config, polls 8111 once and asks Lovense for its toys (read only,
+// no commands are sent) and adds the end of the log file.
+func runDiagnose(dirs paths.Dirs, cfgPath string) int {
+	if i, err := instance.ReadInfo(dirs.InstanceFile()); err == nil && instance.Probe(i.URL) {
+		c := http.Client{Timeout: 10 * time.Second}
+		resp, err := c.Get(i.URL + "api/diagnostics?format=text&redact=1")
+		if err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				fmt.Printf("(from the running copy at %s)\n\n", i.URL)
+				io.Copy(os.Stdout, resp.Body)
+				return 0
+			}
+		}
+		fmt.Fprintf(os.Stderr, "running copy did not answer (%v), checking directly\n", err)
+	}
+	if cfgPath == "" {
+		cfgPath = dirs.ConfigFile()
+	}
+	a, err := app.New(cfgPath, false)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	a.Dirs = dirs
+	a.Poller.Out = nil // never act on events here
+	lines := logx.Tail(dirs.LogFile(), 200)
+	a.LogLines = func() []string { return lines }
+	if st, err := state.Open(dirs.StateFile()); err == nil {
+		st.Path = "" // read only
+		a.State = st
+	}
+	if m, err := autostart.New(dirs.State); err == nil {
+		a.Autostart = m
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	a.Poller.Poll(ctx)
+	a.CheckToys(ctx)
+	fmt.Println("(Love Thunder is not running: one-off check)")
+	fmt.Println()
+	fmt.Print(a.Redacted(a.Diagnostics()))
+	return 0
 }
 
 func defaultConfigHelp() string {

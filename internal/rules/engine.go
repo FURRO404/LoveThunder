@@ -240,3 +240,39 @@ func (e *Engine) StopToys(ctx context.Context) error {
 	e.mu.Unlock()
 	return c.Send(ctx, lovense.StopCommand())
 }
+
+// State is a snapshot of the engine for diagnostics.
+type State struct {
+	Settings     Settings             `json:"settings"`
+	Stopped      bool                 `json:"stopped"`
+	LastError    string               `json:"lastError,omitempty"`
+	Rules        int                  `json:"rules"`
+	EnabledRules []string             `json:"enabledRules"`
+	BusyUntil    time.Time            `json:"busyUntil,omitempty"`
+	BusyPriority int                  `json:"busyPriority,omitempty"`
+	LastSend     time.Time            `json:"lastSend,omitempty"`
+	Cooldowns    map[string]time.Time `json:"cooldowns,omitempty"` // only the ones still running
+}
+
+// Snapshot returns the engine state.
+func (e *Engine) Snapshot() State {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.Now()
+	st := State{Settings: e.settings, Stopped: e.stopped, LastError: e.lastErr, Rules: len(e.rules),
+		EnabledRules: []string{}, LastSend: e.lastSend, Cooldowns: map[string]time.Time{}}
+	if e.busyUntil.After(now) {
+		st.BusyUntil, st.BusyPriority = e.busyUntil, e.busyPrio
+	}
+	for _, r := range e.rules {
+		if r.Enabled {
+			st.EnabledRules = append(st.EnabledRules, r.ID)
+		}
+	}
+	for id, t := range e.cooldown {
+		if t.After(now) {
+			st.Cooldowns[id] = t
+		}
+	}
+	return st
+}
