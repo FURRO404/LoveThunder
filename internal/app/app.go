@@ -63,6 +63,7 @@ type App struct {
 	Updater   *update.Checker
 	Autostart autostart.Manager // nil when this system has no autostart support
 	asMu      sync.Mutex        // one autostart change at a time (the portal may show a dialog)
+	cfgMu     sync.Mutex        // one SetConfig at a time
 
 	mu      sync.Mutex
 	cfg     config.Config
@@ -156,20 +157,20 @@ func (a *App) Config() config.Config {
 	return c
 }
 
-// SetConfig validates, applies and saves a new config.
+// SetConfig validates, saves and then applies a new config. Calls are serialized, and
+// nothing is applied when the save fails.
 func (a *App) SetConfig(c config.Config) error {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	s := c.Settings
 	if c.UpdateRepo != "" && !update.ValidRepo(c.UpdateRepo) {
 		return fmt.Errorf("update repository must look like owner/repo")
 	}
-	if err := a.Engine.SetRules(c.Rules); err != nil {
+	if err := rules.ValidateRules(c.Rules); err != nil {
 		return err
 	}
-	wasEnabled := a.Engine.Settings().Enabled
-	a.Engine.SetSettings(s)
 	a.mu.Lock()
 	if c.PanelPort == 0 {
 		c.PanelPort = a.cfg.PanelPort
@@ -177,6 +178,16 @@ func (a *App) SetConfig(c config.Config) error {
 	if c.PanelBind == "" {
 		c.PanelBind = a.cfg.PanelBind
 	}
+	a.mu.Unlock()
+	if err := config.Save(a.Path, c); err != nil {
+		return fmt.Errorf("could not save the config: %w", err)
+	}
+
+	s := c.Settings
+	a.Engine.SetRules(c.Rules) // validated above
+	wasEnabled := a.Engine.Settings().Enabled
+	a.Engine.SetSettings(s)
+	a.mu.Lock()
 	a.cfg = c
 	a.mu.Unlock()
 	a.applyClient()
@@ -188,7 +199,7 @@ func (a *App) SetConfig(c config.Config) error {
 		a.Engine.StopToys(context.Background())
 	}
 	a.Logf("info", "config saved")
-	return config.Save(a.Path, c)
+	return nil
 }
 
 // Lovense returns the toy side status.

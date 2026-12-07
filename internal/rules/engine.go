@@ -77,8 +77,8 @@ func (e *Engine) SwapClient(ctx context.Context, c lovense.Client) error {
 // Client returns the toy link.
 func (e *Engine) Client() lovense.Client { e.mu.Lock(); defer e.mu.Unlock(); return e.client }
 
-// SetRules replaces the rules after validation.
-func (e *Engine) SetRules(rs []Rule) error {
+// ValidateRules checks every rule and that the ids are unique.
+func ValidateRules(rs []Rule) error {
 	seen := map[string]bool{}
 	for _, r := range rs {
 		if err := r.Validate(); err != nil {
@@ -88,6 +88,14 @@ func (e *Engine) SetRules(rs []Rule) error {
 			return fmt.Errorf("duplicate rule id %q", r.ID)
 		}
 		seen[r.ID] = true
+	}
+	return nil
+}
+
+// SetRules replaces the rules after validation.
+func (e *Engine) SetRules(rs []Rule) error {
+	if err := ValidateRules(rs); err != nil {
+		return err
 	}
 	e.mu.Lock()
 	e.rules = append([]Rule(nil), rs...)

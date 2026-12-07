@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -399,4 +400,42 @@ func mustAtoi(t *testing.T, s string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+func TestSetConfigNotAppliedWhenSaveFails(t *testing.T) {
+	a, _ := newTest(t)
+	c := a.Config()
+	c.Settings.Cap = 0.11
+	a.Path = filepath.Join(t.TempDir(), "missing-dir-is-a-file")
+	if err := os.WriteFile(a.Path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.Path = filepath.Join(a.Path, "c.json") // parent is a file: save fails
+	if err := a.SetConfig(c); err == nil {
+		t.Fatal("want a save error")
+	}
+	if a.Engine.Settings().Cap == 0.11 {
+		t.Fatal("settings applied although the save failed")
+	}
+}
+
+func TestSetConfigConcurrent(t *testing.T) {
+	a, _ := newTest(t)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			c := a.Config()
+			c.Settings.Cap = float64(i) / 10
+			if err := a.SetConfig(c); err != nil {
+				t.Error(err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	got, err := config.Load(a.Path)
+	if err != nil || got.Settings.Cap != a.Engine.Settings().Cap {
+		t.Fatalf("disk cap %v, live cap %v (%v)", got.Settings.Cap, a.Engine.Settings().Cap, err)
+	}
 }
