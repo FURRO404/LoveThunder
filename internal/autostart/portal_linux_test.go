@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,19 +16,29 @@ import (
 // handle and then emits Response on it.
 type fakePortal struct {
 	conn  *dbus.Conn
-	code  uint32
 	got   chan map[string]dbus.Variant
+	mu    sync.Mutex
+	code  uint32
 	grant bool
+}
+
+func (f *fakePortal) set(code uint32, grant bool) {
+	f.mu.Lock()
+	f.code, f.grant = code, grant
+	f.mu.Unlock()
 }
 
 func (f *fakePortal) RequestBackground(sender dbus.Sender, parent string, opts map[string]dbus.Variant) (dbus.ObjectPath, *dbus.Error) {
 	tok, _ := opts["handle_token"].Value().(string)
 	path := dbus.ObjectPath(portalPath + "/request/" + strings.ReplaceAll(strings.TrimPrefix(string(sender), ":"), ".", "_") + "/" + tok)
 	f.got <- opts
+	f.mu.Lock()
+	code, grant := f.code, f.grant
+	f.mu.Unlock()
 	go func() {
 		time.Sleep(50 * time.Millisecond)
-		res := map[string]dbus.Variant{"background": dbus.MakeVariant(true), "autostart": dbus.MakeVariant(f.grant)}
-		f.conn.Emit(path, "org.freedesktop.portal.Request.Response", f.code, res)
+		res := map[string]dbus.Variant{"background": dbus.MakeVariant(true), "autostart": dbus.MakeVariant(grant)}
+		f.conn.Emit(path, "org.freedesktop.portal.Request.Response", code, res)
 	}()
 	return path, nil
 }
@@ -81,7 +92,7 @@ func TestPortal(t *testing.T) {
 		t.Fatal("not on after the portal granted it")
 	}
 
-	fp.grant = false
+	fp.set(0, false)
 	if err := p.Set(false); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +101,7 @@ func TestPortal(t *testing.T) {
 		t.Fatal("still on")
 	}
 
-	fp.code = 1 // user cancelled
+	fp.set(1, false) // user cancelled
 	if err := p.Set(true); err == nil {
 		t.Fatal("cancelled request must fail")
 	}
