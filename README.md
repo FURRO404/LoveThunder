@@ -1,0 +1,167 @@
+# Love Thunder
+
+A small background app that turns War Thunder events into Lovense toy actions.
+Get a kill, the toy pulses. Catch fire, it buzzes louder and louder. Die, a hard burst, then quiet.
+A web panel on `http://127.0.0.1:8112/` shows the links, the rules, a live log and a big STOP button.
+
+One Go binary, no dependencies, web panel built in. Runs on Linux (plain or Flatpak) and Windows.
+
+## How it works
+
+```
+War Thunder  --GET 127.0.0.1:8111-->  Love Thunder  --POST /command-->  Lovense Remote / Connect / Game Mode
+ (/hudmsg, /indicators, /state,         rule engine                       (toy)
+  /mission.json, /map_info.json)        + safety limits
+                                         + panel on 127.0.0.1:8112
+```
+
+- It polls the game's local web API every 0.5 s. When the game is closed it retries every 3 s.
+- It reads the HUD kill feed (`/hudmsg`), the vehicle gauges (`/indicators`), the aircraft
+  flight state (`/state`), the battle result (`/mission.json`) and the map state (`/map_info.json`).
+- It turns these into events, picks the best matching rule, and sends one Lovense command.
+
+## Quick start
+
+1. **War Thunder:** turn on the game's web map server (the `allowWebUi` option, off by default).
+   Check that `http://127.0.0.1:8111` opens a map page while you are in a battle.
+2. **Lovense:** open Lovense Remote (PC) or Lovense Connect and pair your toy.
+   - PC app: the default `127.0.0.1`, port `30010`, HTTPS (uses `https://127-0-0-1.lovense.club:30010`).
+   - Phone: Lovense Remote > Discover > Game Mode > Enable LAN. Put the Local IP and port it shows
+     into the panel (HTTP port `20010`, or HTTPS port `30010`).
+3. Run Love Thunder and open the panel:
+   ```sh
+   go build -o lovethunder ./cmd/lovethunder
+   ./lovethunder -open
+   ```
+4. In the panel, type your **in-game nickname** (needed to tell your kills from everyone else's),
+   pick the Lovense connection, press **Save connection settings**, then press **Test** on a rule.
+
+It starts in **dry-run mode** (no toy, commands only show in the log). Switch the connection
+to a real one when you are ready.
+
+### Flags
+
+| flag | meaning |
+|---|---|
+| `-open` | open the panel in the browser (if already running, just opens the panel) |
+| `-port N` | panel port (default 8112, also in the config) |
+| `-mock` | force dry-run, never talk to a real toy |
+| `-config PATH` | config file (default `~/.config/LoveThunder/config.json`, Windows `%AppData%\LoveThunder\config.json`) |
+
+### Try it without the game
+
+```sh
+python3 scripts/fake8111.py 18111      # plays a short scripted tank battle as "PlayerOne"
+./lovethunder -mock -open              # then set WT port 18111 and nickname PlayerOne in the panel
+```
+
+The panel also has **Simulate** (push any event through the rules) and **Test** (fire one rule).
+
+## Safety
+
+- **STOP** button (or **Esc**) sends `Stop` to every toy and latches output off until you press **Re-arm**.
+- Global **cap** (max strength, default 60 %) and **intensity** (master multiplier, default 70 %).
+- Every command has a time limit (`timeSec` never 0, max 12 s by default). Nothing runs forever.
+- Per-rule cooldowns, a rate limit for continuous rules (G-load), and priorities: a running
+  high-priority action (death) blocks lower ones.
+- Lovense presets ignore the strength cap, so they are blocked unless you allow them.
+- On exit (Ctrl+C, SIGTERM, logout) it sends `Stop`.
+- The panel listens on `127.0.0.1` only, checks the `Host` header (no DNS rebinding), and every
+  write needs an `X-Love-Thunder` header (no cross-site requests from web pages).
+
+## Default rules
+
+| rule | event | action |
+|---|---|---|
+| kill-ground | you destroy a ground target | heavy thump, stronger with streak |
+| kill-air | you shoot down an aircraft | double snap, stronger with streak |
+| kill-streak | 3rd+ kill since your last death | escalating wave |
+| assist | assist line with your name (best effort) | gentle pulse |
+| hit-enemy | you set afire / crit an enemy | short tick |
+| damaged | you are crit or lose crew | jolt scaled by severity |
+| on-fire | you are set afire | 8 s rising buzz |
+| crew-lost | tank crew count drops | stutter |
+| death | you are destroyed / shot down / crash | long hard burst, then stop |
+| left-vehicle | vehicle gone with no death line (bail out, eject, J-out) | whoosh and drop |
+| win / loss | mission ends | long wave / fade out |
+| battle-start | map loads | double tap |
+| achievement | "you has achieved ..." | sparkle |
+| gload | aircraft G over 3 | vibration follows G (3G..9G) |
+| low-fuel | fuel under 10 % | three slow pulses |
+| stall (off) | high AoA at low speed | flutter |
+| idle (off) | 20 s in battle with nothing happening | faint heartbeat |
+| tank-speed (off) | tank speed 20..70 km/h | low rumble |
+
+## Rules format
+
+Rules live in the config file and can be edited in the panel (form or raw JSON).
+
+```json
+{
+  "id": "kill-air", "name": "Air kill", "enabled": true,
+  "event": "kill", "target": "air", "minStreak": 0, "minValue": null, "maxValue": null,
+  "cooldownMs": 0, "priority": 50,
+  "action": {
+    "type": "pattern", "function": "Vibrate", "strength": 0.7,
+    "steps": [1, 0, 1, 0, 0.3, 0], "stepMs": 130, "durationSec": 2,
+    "scale": { "by": "streak", "from": 1, "to": 5, "min": 1, "max": 1.5 }
+  }
+}
+```
+
+- `event`: `kill assist hit_enemy damaged on_fire crew_lost death left_vehicle achievement battle_start win loss gload stall low_fuel idle speed`
+- `target`: `air` / `ground` for kills; your own vehicle class (`tank`, `air`) for others.
+- `action.type`: `function` (one level, `Vibrate Rotate Pump Thrusting Fingering Suction Depth Oscillate All`),
+  `pattern` (up to 50 steps, each 0..1, step > 100 ms), `preset` (`pulse wave fireworks earthquake`), `stop`.
+- Strengths are 0..1 of the toy range (Vibrate 0-20, Pump and Depth 0-3).
+  Final = strength x scale factor x intensity, clipped to the cap.
+- `scale`: factor goes from `min` at `from` to `max` at `to` of the event value (`by: value`) or kill streak (`by: streak`).
+- The highest `priority` matching rule wins.
+
+## Lovense API used
+
+Local Standard API ("Game Mode"): `POST {base}/command`, JSON, header `X-platform`.
+- `GetToys` for the toy list.
+- `Function` with `action: "Vibrate:12"`, `timeSec`, optional `loopRunningSec` / `loopPauseSec`, `toy`, `apiVer: 1`.
+- `Pattern` with `rule: "V:1;F:v;S:150#"`, `strength: "20;10;0"`, `apiVer: 2`.
+- `Preset` with `name`.
+- `Function` with `action: "Stop"`, `timeSec: 0` to stop.
+
+The Lovense server API (QR code + developer token + callback URL) is not used. It needs a public
+server, and the local API covers a PC or a phone on the same network.
+
+## Autostart
+
+- **Windows:** the installer has a "Start when I log in" option (Startup folder shortcut).
+- **Linux, Flatpak:** `cp packaging/linux/lovethunder-autostart.desktop ~/.config/autostart/`
+- **Linux, plain binary:** copy the binary to `~/.local/bin/`, then
+  ```sh
+  cp packaging/linux/lovethunder.service ~/.config/systemd/user/
+  systemctl --user daemon-reload && systemctl --user enable --now lovethunder
+  ```
+
+## Build and package
+
+```sh
+go test ./...                 # unit tests (fixtures in internal/wt/testdata)
+./scripts/build.sh            # dist/: linux amd64/arm64, LoveThunder.exe (no console), console exe
+flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.lovethunder.LoveThunder.yml
+iscc packaging\windows\LoveThunder.iss   # Windows installer (Inno Setup), after build.sh
+```
+
+`.github/workflows/build.yml` runs the tests, builds the binaries, the Windows installer and a Flatpak bundle.
+
+## Limits and unknowns
+
+- Kills, fires and damage come from the English HUD kill feed. Other game languages will not match.
+- Your nickname must be set; the API does not say which player you are.
+- `/hudmsg` phrasing beyond `destroyed` (shot down, set afire, critically/severely damaged,
+  has crashed, has been wrecked, has achieved) and the `/mission.json` end values
+  (`success` / `fail`) come from community knowledge and are not yet checked against a live battle.
+- Assists: no confirmed assist line in the 8111 feed. The rule only fires if one shows up.
+- Eject / bail out is a guess: the vehicle disappears and no death line comes within 2.5 s.
+- No Lovense rate limit is documented; Love Thunder sends at most one continuous update per second.
+
+## License
+
+MIT
