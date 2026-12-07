@@ -24,6 +24,11 @@ jobs:
         run: |
           GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/lovethunder
           GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/lovethunder
+      - name: desktop file and AppStream metainfo
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq desktop-file-utils appstream >/dev/null
+          desktop-file-validate packaging/linux/io.github.lovethunder.LoveThunder.desktop
+          appstreamcli validate --no-net packaging/linux/io.github.lovethunder.LoveThunder.metainfo.xml
 
   test-windows:
     # single-instance lock (LockFileEx) and the HKCU Run key need a real Windows
@@ -43,6 +48,8 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - run: ./scripts/build.sh
+      - name: Linux tarballs
+        run: ./scripts/package.sh
       - uses: actions/upload-artifact@v4
         with: { name: binaries, path: dist/ }
 
@@ -56,21 +63,62 @@ jobs:
       - name: Build installer (Inno Setup is on the runner image)
         shell: pwsh
         run: |
-          $v = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
+          $v = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.0.0' }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" "/DAppVersion=$v" packaging\windows\LoveThunder.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with: { name: windows-installer, path: dist/LoveThunder-Setup-*.exe }
 
   flatpak:
+    # flatpak-builder straight on the runner: inside the flatpak-github-actions container the
+    # preinstalled SDK fails to update ("Invalid cross-device link" on the overlay file system)
     needs: test
     runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
-      options: --privileged
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 } # tags for the version
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          bundle: LoveThunder.flatpak
-          manifest-path: packaging/flatpak/io.github.lovethunder.LoveThunder.yml
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak flatpak-builder >/dev/null
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Build
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+            --repo=repo build-dir packaging/flatpak/io.github.lovethunder.LoveThunder.yml
+      - name: Bundle
+        run: |
+          # the bundle names Flathub as the runtime source, so "flatpak install" can fetch it
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo LoveThunder.flatpak io.github.lovethunder.LoveThunder
+          flatpak install --user -y --noninteractive LoveThunder.flatpak
+          flatpak info --user io.github.lovethunder.LoveThunder
+          flatpak run io.github.lovethunder.LoveThunder -h 2>&1 | head -3 || true
+      - uses: actions/upload-artifact@v4
+        with: { name: flatpak, path: LoveThunder.flatpak }
+
+  release:
+    # a version tag (v1.2.3) publishes everything as a GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test-windows, binaries, windows-installer, flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - name: Collect assets and checksums
+        run: |
+          mkdir release
+          cp artifacts/flatpak/LoveThunder.flatpak release/
+          cp artifacts/windows-installer/LoveThunder-Setup-*.exe release/
+          cp artifacts/binaries/LoveThunder.exe artifacts/binaries/*.tar.gz release/
+          cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Love Thunder $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" release/* --clobber
