@@ -62,15 +62,6 @@ func Default() Config {
 	}
 }
 
-// DefaultPath is <user config dir>/LoveThunder/config.json.
-func DefaultPath() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		dir = "."
-	}
-	return filepath.Join(dir, "LoveThunder", "config.json")
-}
-
 // Load reads the file, or returns defaults when it does not exist.
 // A file that others can read is tightened to owner-only.
 func Load(path string) (Config, error) {

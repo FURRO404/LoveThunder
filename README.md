@@ -51,7 +51,20 @@ to a real one when you are ready.
 | `-bind ADDR` | panel listen address (default `127.0.0.1`; other values expose the panel, see Safety) |
 | `-mock` | force dry-run, never talk to a real toy |
 | `-no-tray` | no tray icon, run headless (stop with Ctrl+C / SIGTERM, or the panel) |
-| `-config PATH` | config file (default `~/.config/LoveThunder/config.json`, Windows `%AppData%\LoveThunder\config.json`) |
+| `-config PATH` | config file (default: see [Files](#files)) |
+
+### Files
+
+Love Thunder never writes next to its binary. It uses the per-user folders:
+
+| | Linux | Flatpak | Windows |
+|---|---|---|---|
+| config | `$XDG_CONFIG_HOME/LoveThunder/config.json` (`~/.config/...`) | `~/.var/app/io.github.lovethunder.LoveThunder/config/LoveThunder/` | `%APPDATA%\LoveThunder\config.json` |
+| state, lock | `$XDG_STATE_HOME/LoveThunder/` (`~/.local/state/...`) | `~/.var/app/io.github.lovethunder.LoveThunder/.local/state/LoveThunder/` | `%APPDATA%\LoveThunder\` |
+| logs | `<state>/logs/` | `<state>/logs/` | `%APPDATA%\LoveThunder\logs\` |
+
+Folders are created owner-only. If an old build left a `config.json` beside the binary or in
+`./LoveThunder/`, it is copied to the new place on first start (the old file is left as is).
 
 ### Tray icon
 

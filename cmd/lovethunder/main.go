@@ -20,6 +20,7 @@ import (
 
 	"lovethunder/internal/app"
 	"lovethunder/internal/config"
+	"lovethunder/internal/paths"
 	"lovethunder/internal/tray"
 )
 
@@ -27,7 +28,8 @@ import (
 const trayWait = 5 * time.Second
 
 func main() {
-	cfgPath := flag.String("config", config.DefaultPath(), "config file")
+	dirs, dirsErr := paths.Default()
+	cfgPath := flag.String("config", "", "config file (default "+defaultConfigHelp()+")")
 	port := flag.Int("port", 0, "panel port (overrides config, default 8112)")
 	bind := flag.String("bind", "", "panel listen address (overrides config, default 127.0.0.1; anything else exposes the panel to your network)")
 	mock := flag.Bool("mock", false, "dry-run: never talk to a real toy")
@@ -38,6 +40,21 @@ func main() {
 	if *version {
 		fmt.Println("lovethunder", app.Version)
 		return
+	}
+
+	if dirsErr != nil {
+		log.Fatalf("cannot find a folder for settings and logs: %v", dirsErr)
+	}
+	if err := dirs.Ensure(); err != nil {
+		log.Fatalf("cannot create %s: %v", dirs.State, err)
+	}
+	var migrated string
+	if *cfgPath == "" {
+		*cfgPath = dirs.ConfigFile()
+		var err error
+		if migrated, err = paths.Migrate(*cfgPath, paths.LegacyConfigs()); err != nil {
+			log.Printf("could not move the old config: %v", err)
+		}
 	}
 
 	a, err := app.New(*cfgPath, *mock)
@@ -80,6 +97,9 @@ func main() {
 			log.Fatal(err)
 		}
 	}()
+	if migrated != "" {
+		a.Logf("info", "copied the old config from %s to %s", migrated, *cfgPath)
+	}
 	a.Logf("info", "Love Thunder %s started, panel at %s", app.Version, url)
 	log.Printf("Love Thunder %s: panel at %s (config %s)", app.Version, url, *cfgPath)
 	if *open {
@@ -119,6 +139,13 @@ func warnBind(a *app.App, b string) {
 	log.Print(msg)
 	log.Print(strings.Repeat("!", 72))
 	a.Logf("error", "%s", msg)
+}
+
+func defaultConfigHelp() string {
+	if runtime.GOOS == "windows" {
+		return `%APPDATA%\LoveThunder\config.json`
+	}
+	return "$XDG_CONFIG_HOME/LoveThunder/config.json"
 }
 
 func trayStatus(a *app.App) tray.Status {
