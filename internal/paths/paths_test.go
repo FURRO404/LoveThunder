@@ -3,12 +3,16 @@ package paths
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
-func TestResolve(t *testing.T) {
+func TestResolveLinux(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux paths: filepath joins with backslashes and /home/u is not absolute on Windows")
+	}
 	d, err := Resolve("linux", env(nil), "/home/u")
 	if err != nil || d.Config != "/home/u/.config/LoveThunder" || d.State != "/home/u/.local/state/LoveThunder" ||
 		d.Logs != "/home/u/.local/state/LoveThunder/logs" {
@@ -33,7 +37,10 @@ func TestResolve(t *testing.T) {
 	if _, err := Resolve("linux", env(nil), ""); err == nil {
 		t.Fatal("no home and no XDG must fail, not fall back to the binary dir")
 	}
-	d, err = Resolve("windows", env(map[string]string{"APPDATA": `C:\Users\u\AppData\Roaming`}), "")
+}
+
+func TestResolveWindows(t *testing.T) {
+	d, err := Resolve("windows", env(map[string]string{"APPDATA": `C:\Users\u\AppData\Roaming`}), "")
 	if err != nil || d.Config != filepath.Join(`C:\Users\u\AppData\Roaming`, "LoveThunder") || d.Logs != filepath.Join(d.Config, "logs") {
 		t.Fatalf("windows: %+v %v", d, err)
 	}
