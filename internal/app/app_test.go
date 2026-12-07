@@ -337,3 +337,19 @@ func TestVerboseToggle(t *testing.T) {
 		t.Fatal("verbose not turned off")
 	}
 }
+
+func TestRunStopsLastAndLatches(t *testing.T) {
+	a, _ := newTest(t)
+	a.Poller.BaseURL = func() string { return "http://127.0.0.1:1" }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.Run(ctx); close(done) }()
+	cancel()
+	<-done
+	if last, ok := a.mock.Last(); !ok || last.Action != "Stop" {
+		t.Fatalf("last command %+v, want Stop", last)
+	}
+	if o := a.Simulate(wt.Event{Type: "death"}); o.Sent {
+		t.Fatal("a command was sent after the final Stop")
+	}
+}

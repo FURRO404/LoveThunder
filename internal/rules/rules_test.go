@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -253,5 +254,97 @@ func TestTestFireUsesScaleTop(t *testing.T) {
 	}
 	if _, err := e.Test(context.Background(), "nope"); err == nil {
 		t.Fatal("unknown rule")
+	}
+}
+
+// gate blocks the first non-Stop command until released and records the order of sends.
+type gate struct {
+	mu      sync.Mutex
+	sent    []string
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (g *gate) GetToys(context.Context) ([]lovense.Toy, error) { return nil, nil }
+func (g *gate) Send(ctx context.Context, c lovense.Command) error {
+	if c.Action != "Stop" {
+		blocked := false
+		g.once.Do(func() { blocked = true })
+		if blocked {
+			close(g.entered)
+			<-g.release // ignores ctx: a slow link that answers late
+		}
+	}
+	g.mu.Lock()
+	g.sent = append(g.sent, c.Action)
+	g.mu.Unlock()
+	return nil
+}
+
+func TestNoCommandLandsAfterStop(t *testing.T) {
+	for _, stop := range []string{"panic", "stoptoys"} {
+		t.Run(stop, func(t *testing.T) {
+			g := &gate{entered: make(chan struct{}), release: make(chan struct{})}
+			r := Rule{ID: "k", Enabled: true, Event: "kill", Priority: 1,
+				Action: Action{Type: "function", Function: "Vibrate", Strength: 1, DurationSec: 2}}
+			e := NewEngine(g, []Rule{r}, open())
+			var wg sync.WaitGroup
+			wg.Add(2)
+			go func() { defer wg.Done(); e.Test(context.Background(), "k") }()
+			<-g.entered
+			go func() { defer wg.Done(); e.Test(context.Background(), "k") }() // queued behind the first
+			time.Sleep(20 * time.Millisecond)
+			done := make(chan struct{})
+			go func() {
+				if stop == "panic" {
+					e.Panic(context.Background())
+				} else {
+					e.StopToys(context.Background())
+				}
+				close(done)
+			}()
+			time.Sleep(20 * time.Millisecond)
+			close(g.release)
+			<-done
+			wg.Wait()
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			if n := len(g.sent); n == 0 || g.sent[n-1] != "Stop" {
+				t.Fatalf("sends %v: last one must be Stop", g.sent)
+			}
+		})
+	}
+}
+
+func TestStopCancelsInFlightSend(t *testing.T) {
+	c := &ctxClient{entered: make(chan struct{})}
+	r := Rule{ID: "k", Enabled: true, Event: "kill", Priority: 1,
+		Action: Action{Type: "function", Function: "Vibrate", Strength: 1, DurationSec: 2}}
+	e := NewEngine(c, []Rule{r}, open())
+	res := make(chan Outcome, 1)
+	go func() { o, _ := e.Test(context.Background(), "k"); res <- o }()
+	<-c.entered
+	if err := e.Panic(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if o := <-res; o.Sent {
+		t.Fatalf("in-flight command should be cancelled: %+v", o)
+	}
+}
+
+type ctxClient struct{ entered chan struct{} }
+
+func (c *ctxClient) GetToys(context.Context) ([]lovense.Toy, error) { return nil, nil }
+func (c *ctxClient) Send(ctx context.Context, cmd lovense.Command) error {
+	if cmd.Action == "Stop" {
+		return nil
+	}
+	close(c.entered)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(5 * time.Second):
+		return nil
 	}
 }

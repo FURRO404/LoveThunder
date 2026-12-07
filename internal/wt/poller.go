@@ -142,6 +142,9 @@ func (p *Poller) Poll(ctx context.Context) error {
 		evs = append(evs, t.Mission(m, now)...)
 	}
 	evs = append(evs, t.Tick(now)...)
+	if err := ctx.Err(); err != nil {
+		return err // shutting down: do not act on this round
+	}
 
 	p.mu.Lock()
 	p.status = Status{Connected: true, InBattle: t.InBattle(), Army: t.Army(), Streak: t.Streak(), LastOK: now}

@@ -241,7 +241,9 @@ func (a *App) checkToys(ctx context.Context) {
 
 // Run starts the poller and the toy loop. It blocks until ctx ends, then stops the toys.
 func (a *App) Run(ctx context.Context) {
-	go a.Poller.Run(ctx)
+	var poll sync.WaitGroup
+	poll.Add(1)
+	go func() { defer poll.Done(); a.Poller.Run(ctx) }()
 	go a.Updater.Run(ctx)
 	go func() {
 		wasUp := false
@@ -268,8 +270,11 @@ func (a *App) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			// no poll or event dispatch may run after the final Stop
+			poll.Wait()
 			sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			a.Engine.StopToys(sctx)
+			// latched, so a late panel request cannot start the toy again
+			a.Engine.Panic(sctx)
 			cancel()
 			return
 		case <-t.C:

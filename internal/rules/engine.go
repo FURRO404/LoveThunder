@@ -25,6 +25,7 @@ type Outcome struct {
 // Engine picks a rule for each event and drives the toy within the limits.
 type Engine struct {
 	mu       sync.Mutex
+	sendMu   sync.Mutex // one toy command at a time, so nothing lands after a Stop
 	rules    []Rule
 	settings Settings
 	client   lovense.Client
@@ -37,6 +38,8 @@ type Engine struct {
 	lastSend  time.Time
 	lastCont  map[string]string // last continuous action per rule, for dedupe
 	lastErr   string
+	epoch     uint64             // bumped by every Stop; a command decided in an older epoch is dropped
+	inflight  context.CancelFunc // cancels the command being sent, if any
 }
 
 // NewEngine makes an engine.
@@ -194,12 +197,26 @@ func (e *Engine) run(ctx context.Context, r Rule, ev wt.Event, test bool) Outcom
 		e.busyUntil = now.Add(time.Duration(cmd.TimeSec * float64(time.Second)))
 		e.busyPrio = r.Priority
 	}
-	client := e.client
+	ep := e.epoch
 	e.mu.Unlock()
 
 	out.Command, out.Peak, out.Raw = key, peak, &cmd
-	err := client.Send(ctx, cmd)
+	e.sendMu.Lock()
+	defer e.sendMu.Unlock()
 	e.mu.Lock()
+	if e.epoch != ep || e.stopped {
+		e.mu.Unlock()
+		out.Reason = "stopped before send"
+		return out
+	}
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	e.inflight = cancel
+	client := e.client
+	e.mu.Unlock()
+	err := client.Send(sctx, cmd)
+	e.mu.Lock()
+	e.inflight = nil
 	if err != nil {
 		e.lastErr = err.Error()
 		out.Reason = err.Error()
@@ -211,14 +228,27 @@ func (e *Engine) run(ctx context.Context, r Rule, ev wt.Event, test bool) Outcom
 	return out
 }
 
+// beginStop starts a new epoch and cancels the command in flight. The caller must then
+// hold sendMu while it sends Stop, so no older command can land after it.
+func (e *Engine) beginStop() {
+	e.epoch++
+	if e.inflight != nil {
+		e.inflight()
+		e.inflight = nil
+	}
+	e.busyUntil, e.busyPrio = time.Time{}, 0
+}
+
 // Panic stops all toys now and latches output off until Arm.
 func (e *Engine) Panic(ctx context.Context) error {
 	e.mu.Lock()
 	e.stopped = true
-	e.busyUntil, e.busyPrio = time.Time{}, 0
-	c := e.client
+	e.beginStop()
 	toys := toyParam(e.settings.Toys)
 	e.mu.Unlock()
+	e.sendMu.Lock()
+	defer e.sendMu.Unlock()
+	c := e.Client()
 	stop := lovense.StopCommand()
 	// stop every toy, not only the selected ones
 	err := c.Send(ctx, stop)
@@ -235,10 +265,11 @@ func (e *Engine) Arm() { e.mu.Lock(); e.stopped = false; e.mu.Unlock() }
 // StopToys sends Stop without latching (used on exit, battle end, disable).
 func (e *Engine) StopToys(ctx context.Context) error {
 	e.mu.Lock()
-	c := e.client
-	e.busyUntil, e.busyPrio = time.Time{}, 0
+	e.beginStop()
 	e.mu.Unlock()
-	return c.Send(ctx, lovense.StopCommand())
+	e.sendMu.Lock()
+	defer e.sendMu.Unlock()
+	return e.Client().Send(ctx, lovense.StopCommand())
 }
 
 // State is a snapshot of the engine for diagnostics.
