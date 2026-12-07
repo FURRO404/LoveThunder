@@ -21,6 +21,9 @@ type Options struct {
 	Status func() Status // polled every 2 s for the menu lines and tooltip
 	Open   func()        // "Open panel" and left-click
 	Quit   func()        // "Quit": must start the shutdown; Run returns after Stop
+	// Exit runs when the tray goes away, also on its own (Windows session end). It must
+	// stop the toys before it returns; nil does nothing.
+	Exit func()
 
 	// Autostart reads and SetAutostart changes "Start at login"; nil hides the item.
 	Autostart    func() bool
@@ -35,7 +38,7 @@ func Run(o Options) {
 			log.Printf("tray failed, running without it: %v", r)
 		}
 	}()
-	systray.Run(func() { setup(o) }, nil)
+	systray.Run(func() { setup(o) }, o.Exit)
 }
 
 // Stop removes the icon and makes Run return.

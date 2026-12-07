@@ -15,6 +15,7 @@ type Options struct {
 	Status func() Status
 	Open   func()
 	Quit   func()
+	Exit   func()
 
 	Autostart    func() bool
 	SetAutostart func(on bool) error

@@ -22,6 +22,7 @@ import (
 	"lovethunder/internal/app"
 	"lovethunder/internal/autostart"
 	"lovethunder/internal/config"
+	"lovethunder/internal/endsession"
 	"lovethunder/internal/instance"
 	"lovethunder/internal/logx"
 	"lovethunder/internal/paths"
@@ -46,6 +47,7 @@ func main() {
 	version := flag.Bool("version", false, "print version and exit")
 	verbose := flag.Bool("verbose", false, "verbose log: every 8111 answer and Lovense command (also a panel toggle)")
 	diagnose := flag.Bool("diagnose", false, "print a redacted diagnostics report and exit (safe to paste in an issue)")
+	quitRunning := flag.Bool("quit", false, "ask the running copy to stop the toy and exit, then exit (used by the uninstaller)")
 	flag.Parse()
 	if *version {
 		fmt.Println("lovethunder", app.Version)
@@ -57,6 +59,9 @@ func main() {
 	}
 	if *diagnose {
 		os.Exit(runDiagnose(dirs, *cfgPath))
+	}
+	if *quitRunning {
+		os.Exit(runQuit(dirs, quitWait))
 	}
 	if err := dirs.Ensure(); err != nil {
 		log.Fatalf("cannot create %s: %v", dirs.State, err)
@@ -143,12 +148,26 @@ func main() {
 	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// SIGHUP: the terminal or the session went away. On Windows the console close, log off
+	// and shut down events arrive as SIGTERM (console build); the GUI build uses endsession.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	ctx, quit := context.WithCancel(ctx) // tray "Quit"
+	ctx, quit := context.WithCancel(ctx) // tray "Quit", /api/quit, session end
 	defer quit()
 	done := make(chan struct{})
 	go func() { a.Run(ctx); close(done) }()
+	// quitAndWait starts the exit and returns once Run has sent Stop to the toys.
+	quitAndWait := func() {
+		quit()
+		select {
+		case <-done:
+		case <-time.After(4 * time.Second):
+		}
+	}
+	a.QuitFunc = quit
+	if err := endsession.Watch(quitAndWait); err != nil {
+		log.Printf("no session end notice (%v): log off may not stop the toy", err)
+	}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatal(err)
@@ -173,6 +192,7 @@ func main() {
 				Status: func() tray.Status { return trayStatus(a) },
 				Open:   func() { openBrowser(url) },
 				Quit:   quit,
+				Exit:   quitAndWait, // also when the tray goes away on its own
 			}
 			if a.Autostart != nil {
 				opts.Autostart = func() bool { return a.AutostartState().Enabled }
@@ -188,6 +208,41 @@ func main() {
 	sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	srv.Shutdown(sctx)
+}
+
+// quitWait is how long -quit waits for the running copy to exit.
+const quitWait = 10 * time.Second
+
+// runQuit asks the running copy to stop the toys and exit, through the panel API with the
+// same header check the panel uses, and waits until its panel stops answering. It returns
+// 0 when no copy runs any more.
+func runQuit(dirs paths.Dirs, wait time.Duration) int {
+	i, err := instance.ReadInfo(dirs.InstanceFile())
+	if err != nil || !instance.Probe(i.URL) {
+		fmt.Println("Love Thunder is not running")
+		return 0
+	}
+	req, _ := http.NewRequest(http.MethodPost, i.URL+"api/quit", nil)
+	req.Header.Set("X-Love-Thunder", "1")
+	c := http.Client{Timeout: 5 * time.Second}
+	resp, err := c.Do(req)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "quit request failed: %v\n", err)
+		return 1
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(os.Stderr, "quit request refused: HTTP %d\n", resp.StatusCode)
+		return 1
+	}
+	for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+		if !instance.Probe(i.URL) {
+			fmt.Println("Love Thunder stopped")
+			return 0
+		}
+	}
+	fmt.Fprintln(os.Stderr, "Love Thunder did not exit in time")
+	return 1
 }
 
 // warnBind shouts on stderr and in the panel log: a non-loopback bind lets anyone on the

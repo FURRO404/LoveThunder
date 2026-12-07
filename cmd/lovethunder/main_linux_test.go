@@ -328,3 +328,41 @@ func TestDiagnoseFlag(t *testing.T) {
 	first.Process.Signal(syscall.SIGTERM)
 	r.waitStop(t, exited)
 }
+
+func (r *rig) waitInfo(t *testing.T) {
+	info := filepath.Join(r.dir, "state", "LoveThunder", "instance.json")
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if _, err := os.Stat(info); err == nil {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("no instance.json")
+		}
+	}
+}
+
+func TestSIGHUPStopsToy(t *testing.T) {
+	r := setup(t)
+	cmd, exited, _ := r.start(t, "-no-tray")
+	r.waitInfo(t)
+	cmd.Process.Signal(syscall.SIGHUP)
+	r.waitStop(t, exited)
+}
+
+// -quit (the uninstaller's graceful path) stops the running copy through /api/quit
+func TestQuitFlagStopsRunningCopy(t *testing.T) {
+	r := setup(t)
+	_, exited, _ := r.start(t, "-no-tray")
+	r.waitInfo(t)
+	q := exec.Command(r.bin, "-quit")
+	q.Env = r.env()
+	if out, err := q.CombinedOutput(); err != nil || !strings.Contains(string(out), "stopped") {
+		t.Fatalf("-quit: %v\n%s", err, out)
+	}
+	r.waitStop(t, exited)
+	q = exec.Command(r.bin, "-quit")
+	q.Env = r.env()
+	if out, err := q.CombinedOutput(); err != nil || !strings.Contains(string(out), "not running") {
+		t.Fatalf("-quit with nothing running: %v\n%s", err, out)
+	}
+}

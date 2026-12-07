@@ -61,6 +61,7 @@ to a real one when you are ready.
 | `-mock` | force dry-run, never talk to a real toy |
 | `-verbose` | verbose log: every 8111 answer and Lovense command (also a panel toggle) |
 | `-diagnose` | print a redacted diagnostics report and exit (asks the running copy if there is one) |
+| `-quit` | ask the running copy to stop the toy and exit (the Windows uninstaller uses it) |
 | `-no-tray` | no tray icon, run headless (stop with Ctrl+C / SIGTERM, or the panel) |
 | `-config PATH` | config file (default: see [Files](#files)) |
 

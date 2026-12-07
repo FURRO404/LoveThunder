@@ -471,3 +471,20 @@ func TestHints(t *testing.T) {
 		t.Fatalf("want the nickname hint, got %q", h)
 	}
 }
+
+func TestQuitEndpoint(t *testing.T) {
+	a, h := newTest(t)
+	host := "127.0.0.1:8112"
+	if w := do(h, "POST", "/api/quit", "", true, host); w.Code != http.StatusNotImplemented {
+		t.Fatalf("without a quit func: %d", w.Code)
+	}
+	called := make(chan struct{}, 1)
+	a.QuitFunc = func() { called <- struct{}{} }
+	if w := do(h, "POST", "/api/quit", "", false, host); w.Code != 403 {
+		t.Fatalf("quit without the header must be refused: %d", w.Code)
+	}
+	if w := do(h, "POST", "/api/quit", "", true, host); w.Code != 200 {
+		t.Fatalf("quit: %d", w.Code)
+	}
+	<-called
+}

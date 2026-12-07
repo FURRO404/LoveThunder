@@ -62,6 +62,7 @@ type App struct {
 	LogLines  func() []string // recent app log lines for diagnostics, may be nil
 	Updater   *update.Checker
 	Autostart autostart.Manager // nil when this system has no autostart support
+	QuitFunc  func()            // starts a graceful exit (POST /api/quit); nil = not offered
 	asMu      sync.Mutex        // one autostart change at a time (the portal may show a dialog)
 	cfgMu     sync.Mutex        // one SetConfig at a time
 

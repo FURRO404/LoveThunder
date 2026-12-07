@@ -95,6 +95,15 @@ func (a *App) Handler() http.Handler {
 		}
 		writeJSON(w, map[string]any{"stopped": true, "error": errString(err)})
 	})
+	mux.HandleFunc("POST /api/quit", func(w http.ResponseWriter, r *http.Request) {
+		if a.QuitFunc == nil {
+			httpErr(w, http.StatusNotImplemented, fmt.Errorf("quit is not available"))
+			return
+		}
+		a.Logf("info", "quit requested from the panel API")
+		writeJSON(w, map[string]any{"quitting": true})
+		go a.QuitFunc() // stops the toys, then the process exits
+	})
 	mux.HandleFunc("POST /api/arm", func(w http.ResponseWriter, r *http.Request) {
 		a.Engine.Arm()
 		a.Logf("info", "output re-armed")

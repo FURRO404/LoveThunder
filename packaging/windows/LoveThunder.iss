@@ -44,4 +44,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\LoveThunder.exe"; Parameters: "-open"; Description: "Start Love Thunder now"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "taskkill"; Parameters: "/IM LoveThunder.exe /F"; Flags: runhidden; RunOnceId: "KillLT"
+; ask the running copy to stop the toy and exit (POST /api/quit with the panel's header check)
+Filename: "{app}\LoveThunder-console.exe"; Parameters: "-quit"; Flags: runhidden waituntilterminated; RunOnceId: "QuitLT"
+; fallback: anything still running after that is ended hard
+Filename: "taskkill"; Parameters: "/IM LoveThunder.exe /F"; Flags: runhidden waituntilterminated; RunOnceId: "KillLT"
+Filename: "taskkill"; Parameters: "/IM LoveThunder-console.exe /F"; Flags: runhidden waituntilterminated; RunOnceId: "KillLTConsole"
