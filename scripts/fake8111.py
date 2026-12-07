@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fake War Thunder 8111 server for testing Love Thunder without the game.
 
-Run: python3 scripts/fake8111.py [port]   then point Love Thunder at 127.0.0.1:<port>.
+Run: python3 scripts/fake8111.py [port] [de]   then point Love Thunder at 127.0.0.1:<port>.
+"de" plays the battle with German kill feed lines.
 It plays a short tank battle as nickname "PlayerOne": kills, fire, crew loss, death, win.
 """
 import json, sys, time
@@ -18,6 +19,18 @@ SCRIPT = [  # (seconds after start, hud line)
     (19, "Enemy_4 (SU-152) set afire =TAG= PlayerOne (Tiger H1)"),
     (26, "Enemy_4 (SU-152) destroyed =TAG= PlayerOne (Tiger H1)"),
 ]
+# the same battle with a German client: the game builds the lines from its lang files
+SCRIPT_DE = [
+    (4, "=TAG= PlayerOne (Tiger H1) zerstört Enemy_1 (T-34 (1942))"),
+    (8, "=TAG= PlayerOne (Tiger H1) in Brand gesetzt Enemy_2 (KV-1)"),
+    (11, "=TAG= PlayerOne (Tiger H1) zerstört Enemy_2 (KV-1)"),
+    (14, "=TAG= PlayerOne (Tiger H1) abgeschossen Enemy_3 (IL-2)"),
+    (18, "Enemy_4 (SU-152) kritisch beschädigt =TAG= PlayerOne (Tiger H1)"),
+    (19, "Enemy_4 (SU-152) in Brand gesetzt =TAG= PlayerOne (Tiger H1)"),
+    (26, "Enemy_4 (SU-152) zerstört =TAG= PlayerOne (Tiger H1)"),
+]
+if len(sys.argv) > 2 and sys.argv[2].lower() in ("de", "german"):
+    SCRIPT = SCRIPT_DE
 END_AT = 34
 
 def t(): return time.time() - START
