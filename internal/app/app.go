@@ -10,6 +10,7 @@ import (
 
 	"lovethunder/internal/config"
 	"lovethunder/internal/lovense"
+	"lovethunder/internal/redact"
 	"lovethunder/internal/rules"
 	"lovethunder/internal/wt"
 )
@@ -52,6 +53,7 @@ type App struct {
 	Engine  *rules.Engine
 	Poller  *wt.Poller
 	refresh chan struct{}
+	bind    string
 }
 
 // New builds the app from a config file path.
@@ -135,6 +137,9 @@ func (a *App) SetConfig(c config.Config) error {
 	a.mu.Lock()
 	if c.PanelPort == 0 {
 		c.PanelPort = a.cfg.PanelPort
+	}
+	if c.PanelBind == "" {
+		c.PanelBind = a.cfg.PanelBind
 	}
 	a.cfg = c
 	a.mu.Unlock()
@@ -299,6 +304,7 @@ func (a *App) Logf(kind, format string, args ...any) {
 }
 
 func (a *App) add(e LogEntry) {
+	e.Text = redact.Secrets(e.Text)
 	a.mu.Lock()
 	a.nextID++
 	e.ID = a.nextID
@@ -337,6 +343,19 @@ func (a *App) Subscribe() (chan LogEntry, func()) {
 		a.mu.Unlock()
 	}
 }
+
+// Bind returns the panel listen address (set at start, default 127.0.0.1).
+func (a *App) Bind() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.bind != "" {
+		return a.bind
+	}
+	return a.cfg.PanelBind
+}
+
+// SetBind records the address the panel really listens on.
+func (a *App) SetBind(b string) { a.mu.Lock(); a.bind = b; a.mu.Unlock() }
 
 // PanelPort returns the configured panel port.
 func (a *App) PanelPort() int { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.PanelPort }

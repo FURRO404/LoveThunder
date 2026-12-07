@@ -99,3 +99,88 @@ func TestPanelFlow(t *testing.T) {
 		t.Fatal("log empty")
 	}
 }
+
+func req(h http.Handler, method, path string, hdr map[string]string, host string) int {
+	r := httptest.NewRequest(method, path, strings.NewReader(""))
+	r.Host = host
+	for k, v := range hdr {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w.Code
+}
+
+func TestGuardCSRF(t *testing.T) {
+	_, h := newTest(t)
+	host := "127.0.0.1:8112"
+	x := "X-Love-Thunder"
+	cases := []struct {
+		name   string
+		method string
+		hdr    map[string]string
+		host   string
+		want   int
+	}{
+		{"same-origin write", "POST", map[string]string{x: "1", "Origin": "http://127.0.0.1:8112", "Sec-Fetch-Site": "same-origin"}, host, 200},
+		{"write without origin (curl)", "POST", map[string]string{x: "1"}, host, 200},
+		{"foreign origin", "POST", map[string]string{x: "1", "Origin": "http://evil.example"}, host, 403},
+		{"null origin", "POST", map[string]string{x: "1", "Origin": "null"}, host, 403},
+		{"other port origin", "POST", map[string]string{x: "1", "Origin": "http://127.0.0.1:9999"}, host, 403},
+		{"https origin", "POST", map[string]string{x: "1", "Origin": "https://127.0.0.1:8112"}, host, 403},
+		{"cross-site fetch", "POST", map[string]string{x: "1", "Sec-Fetch-Site": "cross-site"}, host, 403},
+		{"same-site fetch", "POST", map[string]string{x: "1", "Sec-Fetch-Site": "same-site"}, host, 403},
+		{"cross-site read", "GET", map[string]string{"Sec-Fetch-Site": "cross-site"}, host, 403},
+		{"rebinding host", "POST", map[string]string{x: "1"}, "attacker.example:8112", 403},
+		{"lan ip host on loopback bind", "GET", nil, "192.168.1.5:8112", 403},
+		{"header value must be 1", "POST", map[string]string{x: "yes"}, host, 403},
+	}
+	for _, c := range cases {
+		if got := req(h, c.method, "/api/arm", c.hdr, c.host); c.method == "GET" {
+			if got2 := req(h, "GET", "/api/status", c.hdr, c.host); got2 != c.want {
+				t.Errorf("%s: got %d want %d", c.name, got2, c.want)
+			}
+		} else if got != c.want {
+			t.Errorf("%s: got %d want %d", c.name, got, c.want)
+		}
+	}
+	// a cross-site page may still load static files (they hold nothing private)
+	if got := req(h, "GET", "/style.css", map[string]string{"Sec-Fetch-Site": "cross-site"}, host); got != 200 {
+		t.Errorf("static: %d", got)
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Host = host
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("security headers missing: %v", w.Header())
+	}
+}
+
+func TestGuardNonLoopbackBind(t *testing.T) {
+	a, h := newTest(t)
+	a.SetBind("0.0.0.0")
+	if got := req(h, "GET", "/api/status", nil, "192.168.1.5:8112"); got != 200 {
+		t.Errorf("IP literal host on LAN bind: %d", got)
+	}
+	if got := req(h, "GET", "/api/status", nil, "evil.example:8112"); got != 403 {
+		t.Errorf("name host on LAN bind must still be refused: %d", got)
+	}
+	if got := req(h, "POST", "/api/arm", map[string]string{"X-Love-Thunder": "1", "Origin": "http://192.168.1.5:8112"}, "192.168.1.5:8112"); got != 200 {
+		t.Errorf("same-origin LAN write: %d", got)
+	}
+}
+
+func TestNoSecretsInResponses(t *testing.T) {
+	a, h := newTest(t)
+	a.Logf("error", "lovense said token=abc123XYZ")
+	for _, p := range []string{"/api/status", "/api/config", "/api/log", "/api/meta"} {
+		w := do(h, "GET", p, "", false, "127.0.0.1:8112")
+		if w.Code != 200 {
+			t.Fatalf("%s: %d", p, w.Code)
+		}
+		if strings.Contains(w.Body.String(), "abc123XYZ") || strings.Contains(strings.ToLower(w.Body.String()), `"token"`) {
+			t.Errorf("%s leaks a token: %s", p, w.Body)
+		}
+	}
+}

@@ -48,6 +48,7 @@ to a real one when you are ready.
 |---|---|
 | `-open` | open the panel in the browser (if already running, just opens the panel) |
 | `-port N` | panel port (default 8112, also in the config) |
+| `-bind ADDR` | panel listen address (default `127.0.0.1`; other values expose the panel, see Safety) |
 | `-mock` | force dry-run, never talk to a real toy |
 | `-no-tray` | no tray icon, run headless (stop with Ctrl+C / SIGTERM, or the panel) |
 | `-config PATH` | config file (default `~/.config/LoveThunder/config.json`, Windows `%AppData%\LoveThunder\config.json`) |
@@ -86,8 +87,16 @@ The panel also has **Simulate** (push any event through the rules) and **Test** 
   high-priority action (death) blocks lower ones.
 - Lovense presets ignore the strength cap, so they are blocked unless you allow them.
 - On exit (tray **Quit**, Ctrl+C, SIGTERM, logout) it sends `Stop`.
-- The panel listens on `127.0.0.1` only, checks the `Host` header (no DNS rebinding), and every
-  write needs an `X-Love-Thunder` header (no cross-site requests from web pages).
+- The panel listens on `127.0.0.1` only by default. `-bind` (or `panelBind` in the config) can change
+  that, but the panel has no password, so anyone who reaches it can drive the toy. Love Thunder
+  prints a loud warning when the bind is not loopback.
+- It checks the `Host` header (no DNS rebinding: only `localhost` and IP addresses pass), refuses
+  cross-site requests (`Sec-Fetch-Site`, `Origin`), and every write needs an `X-Love-Thunder` header,
+  which a web page cannot send to another site without a CORS preflight that is never allowed.
+  Responses forbid framing and sniffing (CSP `frame-ancestors 'none'`, `nosniff`).
+- No tokens or passwords: the local Lovense API needs none, and token-like text is scrubbed from
+  the log anyway. The config file and its folder are owner-only (`0600` / `0700`); a config that
+  others can read is tightened on start.
 
 ## Default rules
 

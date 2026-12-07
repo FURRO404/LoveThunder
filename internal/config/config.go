@@ -4,8 +4,11 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"lovethunder/internal/rules"
 )
@@ -28,16 +31,30 @@ type Lovense struct {
 // Config is the whole file.
 type Config struct {
 	PanelPort int            `json:"panelPort"`
+	PanelBind string         `json:"panelBind"` // 127.0.0.1; anything else exposes the panel to the network
 	WT        WT             `json:"wt"`
 	Lovense   Lovense        `json:"lovense"`
 	Settings  rules.Settings `json:"settings"`
 	Rules     []rules.Rule   `json:"rules"`
 }
 
+// DefaultBind keeps the panel on this PC only.
+const DefaultBind = "127.0.0.1"
+
+// IsLoopback reports whether a bind address only accepts local connections.
+func IsLoopback(bind string) bool {
+	if bind == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(bind, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
 // Default is a safe start: mock mode on, low caps.
 func Default() Config {
 	return Config{
 		PanelPort: 8112,
+		PanelBind: DefaultBind,
 		WT:        WT{Host: "127.0.0.1", Port: 8111},
 		Lovense:   Lovense{Host: "127.0.0.1", Port: 30010, HTTPS: true, Mock: true},
 		Settings:  rules.DefaultSettings(),
@@ -55,8 +72,10 @@ func DefaultPath() string {
 }
 
 // Load reads the file, or returns defaults when it does not exist.
+// A file that others can read is tightened to owner-only.
 func Load(path string) (Config, error) {
 	c := Default()
+	tightenPerms(path)
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return c, nil
@@ -70,6 +89,9 @@ func Load(path string) (Config, error) {
 	if c.PanelPort == 0 {
 		c.PanelPort = 8112
 	}
+	if c.PanelBind == "" {
+		c.PanelBind = DefaultBind
+	}
 	if c.WT.Port == 0 {
 		c.WT.Port = 8111
 	}
@@ -79,18 +101,49 @@ func Load(path string) (Config, error) {
 	return c, nil
 }
 
-// Save writes the file atomically.
+// Save writes the file atomically, readable by the owner only.
 func Save(path string, c Config) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	return WriteFileAtomic(path, b)
+}
+
+// WriteFileAtomic writes b to path through a temp file in the same dir.
+// The dir is created 0700 and the file is 0600.
+func WriteFileAtomic(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// tightenPerms removes group and other access from an existing file (no-op on Windows,
+// where the per-user profile dirs are already private).
+func tightenPerms(path string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
+		os.Chmod(path, fi.Mode().Perm()&0o700)
+	}
 }

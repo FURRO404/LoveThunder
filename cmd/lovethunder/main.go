@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -27,6 +29,7 @@ const trayWait = 5 * time.Second
 func main() {
 	cfgPath := flag.String("config", config.DefaultPath(), "config file")
 	port := flag.Int("port", 0, "panel port (overrides config, default 8112)")
+	bind := flag.String("bind", "", "panel listen address (overrides config, default 127.0.0.1; anything else exposes the panel to your network)")
 	mock := flag.Bool("mock", false, "dry-run: never talk to a real toy")
 	open := flag.Bool("open", false, "open the panel in the browser at start")
 	noTray := flag.Bool("no-tray", false, "no tray icon: run headless (the panel and signals still work)")
@@ -45,8 +48,16 @@ func main() {
 	if *port != 0 {
 		p = *port
 	}
-	addr := fmt.Sprintf("127.0.0.1:%d", p)
-	url := "http://" + addr + "/"
+	b := a.Bind()
+	if *bind != "" {
+		b = *bind
+	}
+	a.SetBind(b)
+	addr := net.JoinHostPort(b, strconv.Itoa(p))
+	url := fmt.Sprintf("http://127.0.0.1:%d/", p)
+	if !config.IsLoopback(b) {
+		warnBind(a, b)
+	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		if *open && alreadyRunning(url) {
@@ -55,7 +66,8 @@ func main() {
 		}
 		log.Fatalf("panel port %d is busy (is Love Thunder already running?): %v", p, err)
 	}
-	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -95,6 +107,18 @@ func main() {
 	sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	srv.Shutdown(sctx)
+}
+
+// warnBind shouts on stderr and in the panel log: a non-loopback bind lets anyone on the
+// network drive the toy (the panel has no login).
+func warnBind(a *app.App, b string) {
+	msg := fmt.Sprintf("WARNING: the panel listens on %s, not 127.0.0.1. Anyone who can reach this "+
+		"address can control your toy and read your config. The panel has no password. "+
+		"Use the default bind unless you know what you are doing.", b)
+	log.Print(strings.Repeat("!", 72))
+	log.Print(msg)
+	log.Print(strings.Repeat("!", 72))
+	a.Logf("error", "%s", msg)
 }
 
 func trayStatus(a *app.App) tray.Status {

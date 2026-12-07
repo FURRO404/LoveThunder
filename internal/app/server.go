@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"runtime"
 	"strings"
 	"time"
@@ -103,31 +104,71 @@ func (a *App) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.Logs()) })
 	mux.HandleFunc("GET /api/stream", a.stream)
-	return guard(mux)
+	return a.guard(mux)
 }
 
-// guard blocks DNS rebinding (Host check) and cross-site writes (custom header,
-// which a plain cross-origin form or fetch cannot send without a preflight we never allow).
-func guard(next http.Handler) http.Handler {
+// guard blocks DNS rebinding (Host check), cross-site writes (custom header, Origin and
+// Sec-Fetch-Site checks) and framing. A plain cross-origin form or fetch cannot send the
+// custom header without a CORS preflight, and we never answer preflights.
+func (a *App) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if h, _, err := net.SplitHostPort(host); err == nil {
-			host = h
-		}
-		host = strings.Trim(host, "[]")
-		if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+		if !a.hostAllowed(r.Host) {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Love-Thunder") != "1" {
-			http.Error(w, "missing X-Love-Thunder header", http.StatusForbidden)
+		site := r.Header.Get("Sec-Fetch-Site")
+		crossSite := site != "" && site != "same-origin" && site != "none"
+		if crossSite && strings.HasPrefix(r.URL.Path, "/api/") {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
 			return
 		}
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'")
-		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if r.Header.Get("X-Love-Thunder") != "1" {
+				http.Error(w, "missing X-Love-Thunder header", http.StatusForbidden)
+				return
+			}
+			if o := r.Header.Get("Origin"); o != "" && !sameOrigin(o, r.Host) {
+				http.Error(w, "cross-origin request refused", http.StatusForbidden)
+				return
+			}
+		}
+		h := w.Header()
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; "+
+			"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		h.Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// hostAllowed accepts loopback names always. When the panel is bound to a non-loopback
+// address it also accepts IP literals: DNS rebinding needs a host name, so an IP is safe.
+func (a *App) hostAllowed(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || !config.IsLoopback(a.Bind())
+}
+
+// sameOrigin reports whether an Origin header names this panel.
+func sameOrigin(origin, host string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	return strings.EqualFold(u.Host, host)
 }
 
 func (a *App) stream(w http.ResponseWriter, r *http.Request) {
