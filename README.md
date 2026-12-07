@@ -266,7 +266,9 @@ iscc packaging\windows\LoveThunder.iss   # Windows installer (Inno Setup), after
 Dependencies (`fyne.io/systray`, `godbus/dbus`, `x/sys`) are vendored in `vendor/`, so builds and
 the Flatpak need no network. After changing `go.mod`, run `go mod vendor`; CI checks it.
 
-`.github/workflows/build.yml` runs the tests, builds the binaries, the Windows installer and a Flatpak bundle.
+`.github/workflows/build.yml` checks gofmt, vets for Linux and Windows, runs the tests with `-race`
+on Linux and natively on Windows (file lock, Run key), builds the binaries, the Windows installer
+and a Flatpak bundle.
 
 ## Limits and unknowns
 

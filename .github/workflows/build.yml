@@ -15,9 +15,24 @@ jobs:
         with: { go-version-file: go.mod }
       - name: vendor/ matches go.mod
         run: go mod vendor && git diff --exit-code -- vendor go.mod go.sum
+      - name: gofmt
+        run: test -z "$(gofmt -l cmd internal)"
       - run: go vet ./...
       - run: GOOS=windows go vet ./...
       - run: go test -race ./...
+      - name: cross builds compile
+        run: |
+          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/lovethunder
+          GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/lovethunder
+
+  test-windows:
+    # single-instance lock (LockFileEx) and the HKCU Run key need a real Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go test ./...
 
   binaries:
     needs: test
