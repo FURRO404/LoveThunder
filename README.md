@@ -156,9 +156,9 @@ banner with a link to the release page and the tray menu shows an "Update availa
 - No telemetry: an anonymous `GET /repos/<owner>/<repo>/releases/latest` with a fixed
   `User-Agent: LoveThunder-update-check`. No version, id, nickname or cookie is sent.
 - On by default; turn it off in the panel (App card) or with `"updateCheck": false` in the config.
-- The repository is `update.DefaultRepo` in `internal/update/update.go` (placeholder
-  `owner/LoveThunder`; set it before you publish a build), or `"updateRepo": "owner/repo"` in the
-  config. While it is still the placeholder, no request is made at all.
+- The repository is `FURRO404/LoveThunder` (`update.DefaultRepo` in `internal/update/update.go`);
+  a fork can set `"updateRepo": "owner/repo"` in the config. The old placeholder
+  `owner/LoveThunder` is never queried.
 - Links only ever point to `https://github.com/<owner>/<repo>/...`.
 
 ## Lovense terms

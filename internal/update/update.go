@@ -19,10 +19,12 @@ import (
 	"lovethunder/internal/state"
 )
 
-// DefaultRepo is the GitHub owner/repo whose releases are checked. Placeholder: set it to
-// the real repository before publishing. While it is the placeholder, no request is made,
-// so a stranger who registers that name cannot push "updates" to users.
-const DefaultRepo = "owner/LoveThunder"
+// DefaultRepo is the GitHub owner/repo whose releases are checked.
+const DefaultRepo = "FURRO404/LoveThunder"
+
+// placeholderRepo is the name older configs and docs used before the repository existed.
+// It is never queried, so a stranger who registers that name cannot push "updates".
+const placeholderRepo = "owner/LoveThunder"
 
 // Interval is the minimum time between automatic checks.
 const Interval = 24 * time.Hour
@@ -82,8 +84,8 @@ func (c *Checker) Status() Result {
 	errS := c.lastErr
 	c.mu.Unlock()
 	r := Result{Enabled: c.Enabled(), Repo: c.repo(), Current: c.Current, Checked: d.UpdateChecked, Error: errS}
-	if c.repo() == DefaultRepo {
-		r.Error = "no update repository set in this build"
+	if strings.EqualFold(c.repo(), placeholderRepo) {
+		r.Error = "no update repository set"
 	}
 	if d.UpdateLatest != "" {
 		r.Latest, r.URL = d.UpdateLatest, d.UpdateURL
@@ -94,15 +96,15 @@ func (c *Checker) Status() Result {
 
 // Due reports whether an automatic check should run now.
 func (c *Checker) Due() bool {
-	return c.Enabled() && c.repo() != DefaultRepo && c.now().Sub(c.Store().Get().UpdateChecked) >= Interval
+	return c.Enabled() && !strings.EqualFold(c.repo(), placeholderRepo) && c.now().Sub(c.Store().Get().UpdateChecked) >= Interval
 }
 
 // Check asks GitHub now. Automatic callers use Due first; the panel's "Check now" calls it
 // directly.
 func (c *Checker) Check(ctx context.Context) (Result, error) {
 	repo := c.repo()
-	if repo == DefaultRepo {
-		return c.Status(), errors.New("no update repository set in this build")
+	if strings.EqualFold(repo, placeholderRepo) {
+		return c.Status(), errors.New("no update repository set")
 	}
 	if !ValidRepo(repo) {
 		return c.Status(), fmt.Errorf("bad update repository %q (want owner/repo)", repo)

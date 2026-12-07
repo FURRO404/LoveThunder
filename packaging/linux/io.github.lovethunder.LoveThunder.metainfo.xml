@@ -15,7 +15,7 @@
     test each action, watch a live log and hit a panic STOP.</p>
   </description>
   <launchable type="desktop-id">io.github.lovethunder.LoveThunder.desktop</launchable>
-  <url type="homepage">https://github.com/lovethunder/LoveThunder</url>
+  <url type="homepage">https://github.com/FURRO404/LoveThunder</url>
   <releases>
     <release version="0.1.0" date="2026-12-06"/>
   </releases>

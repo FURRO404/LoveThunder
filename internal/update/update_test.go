@@ -120,7 +120,7 @@ func TestCheckErrorsAndEdges(t *testing.T) {
 	_ = f2
 
 	ph, f3, _, _ := rig(t, "v1.0.0")
-	ph.Repo = func() string { return "" } // placeholder default
+	ph.Repo = func() string { return "owner/LoveThunder" } // the old placeholder
 	if ph.Due() {
 		t.Fatal("placeholder repo must never be due")
 	}
@@ -146,7 +146,7 @@ func TestNewer(t *testing.T) {
 			t.Errorf("Newer(%q, %q) = %v", c.l, c.c, got)
 		}
 	}
-	if !ValidRepo("me/LoveThunder") || ValidRepo("me") || ValidRepo("a/b/c") || ValidRepo("../x") || ValidRepo("me/..") {
+	if !ValidRepo(DefaultRepo) || !ValidRepo("me/LoveThunder") || ValidRepo("me") || ValidRepo("a/b/c") || ValidRepo("../x") || ValidRepo("me/..") {
 		t.Error("ValidRepo")
 	}
 }
