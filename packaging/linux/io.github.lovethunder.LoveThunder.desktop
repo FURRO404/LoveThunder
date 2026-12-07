@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Love Thunder
+Comment=War Thunder events to Lovense toys, with a local control panel
+Exec=lovethunder -open
+Icon=io.github.lovethunder.LoveThunder
+Terminal=false
+Categories=Game;Utility;
+Keywords=War Thunder;Lovense;

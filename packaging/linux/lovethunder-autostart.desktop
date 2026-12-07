@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Love Thunder (background)
+Comment=Start Love Thunder in the background at login
+Exec=flatpak run io.github.lovethunder.LoveThunder
+Icon=io.github.lovethunder.LoveThunder
+Terminal=false
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

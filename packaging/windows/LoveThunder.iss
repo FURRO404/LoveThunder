@@ -1,0 +1,42 @@
+; Inno Setup script. Build dist\LoveThunder.exe first (scripts/build.sh), then:
+;   iscc /DAppVersion=0.1.0 packaging\windows\LoveThunder.iss
+#ifndef AppVersion
+  #define AppVersion "0.1.0"
+#endif
+
+[Setup]
+AppId={{6F1C8E52-3B7A-4C51-9E0D-5A2B7F4C9D11}
+AppName=Love Thunder
+AppVersion={#AppVersion}
+AppPublisher=Love Thunder
+DefaultDirName={autopf}\Love Thunder
+DefaultGroupName=Love Thunder
+PrivilegesRequired=lowest
+OutputDir=..\..\dist
+OutputBaseFilename=LoveThunder-Setup-{#AppVersion}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\LoveThunder.exe
+
+[Tasks]
+Name: "autostart"; Description: "Start Love Thunder in the background when I log in"; GroupDescription: "Startup:"
+Name: "desktopicon"; Description: "Desktop shortcut to the control panel"; GroupDescription: "Shortcuts:"; Flags: unchecked
+
+[Files]
+Source: "..\..\dist\LoveThunder.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\LoveThunder-console.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\README.md"; DestDir: "{app}"; Flags: isreadme
+
+[Icons]
+Name: "{group}\Love Thunder"; Filename: "{app}\LoveThunder.exe"; Parameters: "-open"
+Name: "{group}\Love Thunder (console, for debugging)"; Filename: "{app}\LoveThunder-console.exe"; Parameters: "-open"
+Name: "{group}\Uninstall Love Thunder"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Love Thunder"; Filename: "{app}\LoveThunder.exe"; Parameters: "-open"; Tasks: desktopicon
+Name: "{userstartup}\Love Thunder"; Filename: "{app}\LoveThunder.exe"; Tasks: autostart
+
+[Run]
+Filename: "{app}\LoveThunder.exe"; Parameters: "-open"; Description: "Start Love Thunder now"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "taskkill"; Parameters: "/IM LoveThunder.exe /F"; Flags: runhidden; RunOnceId: "KillLT"

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.lovethunder.LoveThunder</id>
+  <name>Love Thunder</name>
+  <summary>War Thunder events to Lovense toys</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <content_rating type="oars-1.1">
+    <content_attribute id="sex-themes">intense</content_attribute>
+  </content_rating>
+  <description>
+    <p>A small background app that reads the War Thunder localhost:8111 telemetry
+    (kills, damage, fires, deaths, G-load, wins and losses) and drives Lovense toys
+    through the Lovense local API. A web panel on localhost lets you edit rules,
+    test each action, watch a live log and hit a panic STOP.</p>
+  </description>
+  <launchable type="desktop-id">io.github.lovethunder.LoveThunder.desktop</launchable>
+  <url type="homepage">https://github.com/lovethunder/LoveThunder</url>
+  <releases>
+    <release version="0.1.0" date="2026-12-06"/>
+  </releases>
+</component>

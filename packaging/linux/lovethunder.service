@@ -1,0 +1,19 @@
+# systemd user unit for a plain (non-Flatpak) install.
+# Install:  cp lovethunder.service ~/.config/systemd/user/
+#           systemctl --user daemon-reload
+#           systemctl --user enable --now lovethunder
+# Flatpak users: change ExecStart to  /usr/bin/flatpak run io.github.lovethunder.LoveThunder
+[Unit]
+Description=Love Thunder (War Thunder -> Lovense bridge)
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/lovethunder
+Restart=on-failure
+RestartSec=5
+# Sends Stop to the toys on SIGTERM before exit.
+KillSignal=SIGTERM
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target

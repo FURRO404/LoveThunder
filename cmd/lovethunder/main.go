@@ -41,11 +41,15 @@ func main() {
 		p = *port
 	}
 	addr := fmt.Sprintf("127.0.0.1:%d", p)
+	url := "http://" + addr + "/"
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
+		if *open && alreadyRunning(url) {
+			openBrowser(url) // second launch from the menu: show the running instance
+			return
+		}
 		log.Fatalf("panel port %d is busy (is Love Thunder already running?): %v", p, err)
 	}
-	url := "http://" + addr + "/"
 	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -69,6 +73,16 @@ func main() {
 	sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	srv.Shutdown(sctx)
+}
+
+func alreadyRunning(url string) bool {
+	c := http.Client{Timeout: time.Second}
+	resp, err := c.Get(url + "api/status")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 func openBrowser(url string) {
