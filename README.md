@@ -188,4 +188,4 @@ the Flatpak need no network. After changing `go.mod`, run `go mod vendor`; CI ch
 
 ## License
 
-MIT
+MIT License, copyright (c) 2026 Love Thunder contributors. See [LICENSE](LICENSE).
