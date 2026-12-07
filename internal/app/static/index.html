@@ -49,7 +49,9 @@
         <label>Host<input id="c-wthost"></label>
         <label>Port<input type="number" id="c-wtport" min="1" max="65535"></label>
       </div>
-      <p class="hint">Turn on the game's web map: in Options > Main parameters, enable "Allow web UI" (or similar) so the game serves localhost:8111.</p>
+      <label>Game language
+        <select id="c-wtlang"><option value="">Auto (detect from the kill feed)</option></select></label>
+      <p class="hint">The game serves localhost:8111 by itself while it runs; nothing to turn on. Kills and damage show up once you are in a battle.</p>
       <p id="wt-detail" class="muted"></p>
     </div>
 

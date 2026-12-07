@@ -96,6 +96,7 @@ func New(path string, forceMock bool) (*App, error) {
 	a.applyClient()
 	a.Poller = wt.NewPoller(a.wtURL, a.nickname, a.onEvent)
 	a.Poller.Debugf = logx.Debugf
+	a.Poller.Tracker.Lang = a.hudLanguage
 	a.Updater = &update.Checker{
 		Current: Version,
 		Repo:    func() string { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.UpdateRepo },
@@ -118,6 +119,8 @@ func (a *App) wtURL() string {
 }
 
 func (a *App) nickname() string { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.WT.Nickname }
+
+func (a *App) hudLanguage() string { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.WT.Language }
 
 func (a *App) lovenseURL() string {
 	a.mu.Lock()
@@ -269,7 +272,7 @@ func (a *App) Run(ctx context.Context) {
 				if up {
 					a.Logf("info", "War Thunder 8111 connected")
 				} else {
-					a.Logf("info", "War Thunder 8111 not reachable (game closed or web UI off)")
+					a.Logf("info", "War Thunder 8111 not reachable (game closed)")
 				}
 				wasUp = up
 			}

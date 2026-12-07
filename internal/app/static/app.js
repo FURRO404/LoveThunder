@@ -26,16 +26,19 @@ function bars(steps, cls = "bars") {
 }
 
 // ---------- status ----------
+const langNames = { Chinese: "Chinese (Simplified)", TChinese: "Chinese (Traditional)", HChinese: "Chinese (HChinese)" };
+function langLabel(l) { return langNames[l] || l; }
 function pill(id, text, state) { const p = $(id); p.textContent = text; p.className = "pill " + state; }
 async function refreshStatus() {
   try {
     const s = await api("GET", "/api/status");
     $("version").textContent = s.version;
     const w = s.wt;
-    if (!w.connected) pill("pill-wt", "War Thunder: not running", "bad");
+    if (!w.connected) pill("pill-wt", "War Thunder: not running", "warn");
     else if (w.inBattle) pill("pill-wt", `War Thunder: in battle (${w.army || "?"}${w.streak ? ", streak " + w.streak : ""})`, "ok");
     else pill("pill-wt", "War Thunder: hangar", "warn");
-    $("wt-detail").textContent = (w.connected ? "Connected to " : "Polling ") + s.wtUrl + (w.error ? " - " + w.error : "") +
+    $("wt-detail").textContent = (w.connected ? "Connected to " + s.wtUrl + (w.error ? " - " + w.error : "") : "Game not running: 8111 answers only while War Thunder runs") +
+      (w.hudLang ? "  |  kill feed language: " + langLabel(w.hudLang) : "") +
       (s.nickname ? "" : "  |  Set your nickname, or kills cannot be matched.");
     const l = s.lovense;
     const n = (l.toys || []).filter((t) => t.connected).length;
@@ -85,6 +88,7 @@ function fillSettings() {
   $("v-enabled").checked = !!cfg.verboseLog;
   $("c-nick").value = cfg.wt.nickname || "";
   $("c-wthost").value = cfg.wt.host; $("c-wtport").value = cfg.wt.port;
+  $("c-wtlang").value = cfg.wt.language || "";
   const L = cfg.lovense;
   $("c-lovhost").value = L.host; $("c-lovport").value = L.port; $("c-lovhttps").checked = L.https;
   $("c-lovmode").value = L.mock ? "mock" : (L.host === "127.0.0.1" && L.port === 30010 && L.https) ? "pc" : (L.port === 20010 && !L.https) ? "lan" : "custom";
@@ -120,6 +124,7 @@ for (const [id, out] of [["s-intensity", "o-intensity"], ["s-cap", "o-cap"]]) {
 $("save-conn").addEventListener("click", async () => {
   cfg.wt.nickname = $("c-nick").value.trim();
   cfg.wt.host = $("c-wthost").value.trim() || "127.0.0.1"; cfg.wt.port = +$("c-wtport").value || 8111;
+  cfg.wt.language = $("c-wtlang").value;
   cfg.lovense.mock = $("c-lovmode").value === "mock";
   cfg.lovense.host = $("c-lovhost").value.trim() || "127.0.0.1";
   cfg.lovense.port = +$("c-lovport").value || 30010; cfg.lovense.https = $("c-lovhttps").checked;
@@ -339,6 +344,7 @@ $("notice-ok").addEventListener("click", async () => {
   for (const t of meta.events) { $("e-event").append(el("option", {}, t)); $("sim-type").append(el("option", {}, t)); }
   for (const f of meta.functions) $("e-function").append(el("option", { value: f }, `${f} (0-${meta.ranges[f]})`));
   for (const p of meta.presets) $("e-preset").append(el("option", {}, p));
+  for (const l of meta.languages || []) $("c-wtlang").append(el("option", { value: l }, langLabel(l)));
   loadAutostart();
   const st = await api("GET", "/api/status");
   if (!st.notice) $("notice").showModal();

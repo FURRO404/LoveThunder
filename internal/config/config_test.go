@@ -90,3 +90,19 @@ func TestLoadClampsSettings(t *testing.T) {
 		t.Fatal("max duration 0 must be refused")
 	}
 }
+
+func TestLanguageSetting(t *testing.T) {
+	c := Default()
+	c.WT.Language = "German"
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.WT.Language = "Klingon"
+	if c.Validate() == nil {
+		t.Fatal("unknown language accepted")
+	}
+	c.normalize()
+	if c.WT.Language != "" {
+		t.Fatalf("unknown language kept on load: %q", c.WT.Language)
+	}
+}

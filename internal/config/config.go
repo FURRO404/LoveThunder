@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"lovethunder/internal/rules"
+	"lovethunder/internal/wt"
 )
 
 // WT is the game side.
@@ -18,6 +19,9 @@ type WT struct {
 	Host     string `json:"host"`     // 127.0.0.1
 	Port     int    `json:"port"`     // 8111
 	Nickname string `json:"nickname"` // your in-game name, needed to tell your kills from others
+	// Language is the game language of the HUD kill feed, a wt.HudLanguages name.
+	// "" detects it: every language is tried.
+	Language string `json:"language,omitempty"`
 }
 
 // Lovense is the toy side.
@@ -103,6 +107,9 @@ func (c *Config) normalize() {
 	if badPort(c.Lovense.Port) {
 		c.Lovense.Port = d.Lovense.Port
 	}
+	if !knownLanguage(c.WT.Language) {
+		c.WT.Language = ""
+	}
 	c.Settings = c.Settings.Clamp()
 }
 
@@ -113,6 +120,9 @@ func (c Config) Validate() error {
 	}
 	if c.PanelPort < 0 || c.PanelPort > 65535 {
 		return errors.New("panel port must be 1..65535")
+	}
+	if !knownLanguage(c.WT.Language) {
+		return errors.New("unknown game language " + c.WT.Language)
 	}
 	return c.Settings.Validate()
 }
@@ -162,4 +172,16 @@ func tightenPerms(path string) {
 	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm()&0o077 != 0 {
 		os.Chmod(path, fi.Mode().Perm()&0o700)
 	}
+}
+
+func knownLanguage(l string) bool {
+	if l == "" {
+		return true
+	}
+	for _, x := range wt.HudLanguages {
+		if x == l {
+			return true
+		}
+	}
+	return false
 }

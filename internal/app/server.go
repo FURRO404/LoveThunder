@@ -53,6 +53,7 @@ func (a *App) Handler() http.Handler {
 			"ranges":    lovense.FunctionMax,
 			"presets":   lovense.Presets,
 			"os":        runtime.GOOS,
+			"languages": wt.HudLanguages,
 		})
 	})
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.Config()) })

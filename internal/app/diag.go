@@ -55,7 +55,7 @@ func (a *App) Diagnostics() Diagnostics {
 		Lovense: a.Lovense(), Engine: a.Engine.Snapshot(), Autostart: a.AutostartState(),
 		Update: a.Updater.Status(), Log: []string{}, Events: []string{},
 	}
-	d.Hints = hints(d.WT, a.nickname())
+	d.Hints = hints(d.WT, a.nickname(), a.hudLanguage())
 	if a.Dirs.State != "" {
 		d.Paths["state"], d.Paths["logs"], d.Paths["logFile"] = a.Dirs.State, a.Dirs.Logs, a.Dirs.LogFile()
 		d.Paths["lock"] = a.Dirs.LockFile()
@@ -98,7 +98,7 @@ func (d Diagnostics) Text() string {
 	for _, k := range keys {
 		fmt.Fprintf(&b, "  %-8s %s\n", k, d.Paths[k])
 	}
-	reach := "NOT reachable"
+	reach := "not reachable (game not running; 8111 only answers while War Thunder runs)"
 	if d.WT.Connected {
 		reach = "reachable"
 	}
@@ -130,11 +130,16 @@ func (d Diagnostics) Text() string {
 const hudHintMin = 5
 
 // hints explains the usual reasons why no game events arrive.
-func hints(st wt.Status, nick string) []string {
+func hints(st wt.Status, nick, lang string) []string {
 	h := []string{}
 	if st.HudLines >= hudHintMin && st.HudParsed == 0 {
-		h = append(h, fmt.Sprintf("No events seen: 8111 sent %d HUD lines and none were understood. "+
-			"Love Thunder reads the English kill feed only. Set the War Thunder game language to English.", st.HudLines))
+		msg := fmt.Sprintf("No events seen: 8111 sent %d HUD lines and none were understood.", st.HudLines)
+		if lang != "" {
+			msg += fmt.Sprintf(" The game language is set to %s in the panel: check that it matches the game, or set it to Auto.", lang)
+		} else {
+			msg += " The kill feed phrases of every game language were tried. A game update may have changed them: please report it with this diagnostics report."
+		}
+		h = append(h, msg)
 	}
 	if st.Connected && strings.TrimSpace(nick) == "" {
 		h = append(h, "No nickname set: your kills, deaths and damage cannot be told apart from other players'.")

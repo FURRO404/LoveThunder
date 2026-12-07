@@ -296,7 +296,7 @@ func TestDiagnoseFlag(t *testing.T) {
 		t.Fatalf("-diagnose: %v\n%s", err, out)
 	}
 	s := string(out)
-	for _, want := range []string{"Love Thunder diagnostics", "not running", "War Thunder 8111: NOT reachable", "rule engine", "== paths"} {
+	for _, want := range []string{"Love Thunder diagnostics", "not running", "War Thunder 8111: not reachable (game not running", "rule engine", "== paths"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("report lacks %q:\n%s", want, s)
 		}
