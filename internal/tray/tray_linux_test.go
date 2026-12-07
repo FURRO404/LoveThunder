@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,6 +62,19 @@ func (w *watcher) RegisterStatusNotifierItem(sender dbus.Sender, path string) *d
 	return nil
 }
 
+// visible lists the labels of the visible menu items, walking the dbusmenu layout.
+func visible(v []any, out *[]string) {
+	props := v[1].(map[string]dbus.Variant)
+	if l, ok := props["label"]; ok {
+		if vis, ok := props["visible"]; !ok || vis.Value().(bool) {
+			*out = append(*out, l.Value().(string))
+		}
+	}
+	for _, c := range v[2].([]dbus.Variant) {
+		visible(c.Value().([]any), out)
+	}
+}
+
 // labels maps menu labels to item ids, walking the dbusmenu layout.
 func labels(v []any, out map[string]int32) {
 	id := v[0].(int32)
@@ -103,11 +117,17 @@ func TestTrayOnPrivateBus(t *testing.T) {
 	var loginMu sync.Mutex
 	loginOn := false
 	loginSet := make(chan bool, 4)
+	refreshEvery = 20 * time.Millisecond
+	defer func() { refreshEvery = 2 * time.Second }()
+	var calls atomic.Int64
 	go func() {
 		Run(Options{
-			Status: func() Status { return Status{WTConnected: true, ToyMock: true} },
-			Open:   func() { opened <- struct{}{} },
-			Quit:   func() { quit <- struct{}{} },
+			Status: func() Status {
+				// the status changes on every refresh, with an update out
+				return Status{WTConnected: true, ToyMock: true, Toys: int(calls.Add(1)), Update: "v9.9.9"}
+			},
+			Open: func() { opened <- struct{}{} },
+			Quit: func() { quit <- struct{}{} },
 			Autostart: func() bool {
 				loginMu.Lock()
 				defer loginMu.Unlock()
@@ -161,10 +181,31 @@ func TestTrayOnPrivateBus(t *testing.T) {
 	}
 	ids := map[string]int32{}
 	labels(root, ids)
-	for _, l := range []string{"Open panel", "War Thunder: connected", "Toy: dry-run (no toy)", AutostartLabel, "Quit"} {
+	for _, l := range []string{"Open panel", "War Thunder: connected", "Toy: dry-run (no toy)", AutostartLabel, "Quit",
+		(Status{Update: "v9.9.9"}).UpdateLine()} {
 		if _, ok := ids[l]; !ok {
 			t.Errorf("menu has no %q (have %v)", l, ids)
 		}
+	}
+	// after many refreshes the menu holds one visible update line and no extra items
+	for calls.Load() < 10 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := menu.Call("com.canonical.dbusmenu.GetLayout", 0, int32(0), int32(-1), []string{}).Store(&rev, &root); err != nil {
+		t.Fatal(err)
+	}
+	var vis []string
+	visible(root, &vis)
+	n := 0
+	for _, l := range vis {
+		if strings.HasPrefix(l, "Update available") {
+			n++
+		}
+	}
+	all := map[string]int32{}
+	labels(root, all)
+	if n != 1 || len(all) != len(ids) {
+		t.Fatalf("update lines visible %d, items %d (was %d): %v", n, len(all), len(ids), vis)
 	}
 	click := func(label string) {
 		err := menu.Call("com.canonical.dbusmenu.Event", 0, ids[label], "clicked", dbus.MakeVariant(int32(0)), uint32(0)).Err

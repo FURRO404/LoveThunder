@@ -10,6 +10,9 @@ import (
 	"fyne.io/systray"
 )
 
+// refreshEvery is how often the menu lines are updated.
+var refreshEvery = 2 * time.Second
+
 // Supported is true when this build has a tray.
 const Supported = true
 
@@ -78,7 +81,11 @@ func setup(o Options) {
 			stopLine.Show()
 		} else {
 			stopLine.Hide()
-			updLine := systray.AddMenuItem("Update available", "A newer Love Thunder release is out. Nothing is installed automatically.")
+		}
+		if s.Update != "" {
+			updLine.SetTitle(s.UpdateLine())
+			updLine.Show()
+		} else {
 			updLine.Hide()
 		}
 		systray.SetTooltip(s.Tooltip())
@@ -96,7 +103,7 @@ func setup(o Options) {
 	update()
 
 	go func() {
-		t := time.NewTicker(2 * time.Second)
+		t := time.NewTicker(refreshEvery)
 		defer t.Stop()
 		for {
 			select {
