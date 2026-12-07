@@ -1,4 +1,8 @@
-# systemd user unit for a plain (non-Flatpak) install.
+# systemd user unit for a plain (non-Flatpak) install. The main way to start at login is
+# the XDG autostart entry (the "Start at login" toggle in the tray or panel); use this unit
+# only if you prefer systemd. It needs a desktop that starts graphical-session.target
+# (GNOME, KDE Plasma and most systemd-based sessions do), so the tray host, the session
+# bus and DISPLAY / WAYLAND_DISPLAY are there when it starts.
 # Install:  cp lovethunder.service ~/.config/systemd/user/
 #           systemctl --user daemon-reload
 #           systemctl --user enable --now lovethunder
@@ -7,7 +11,8 @@
 # Add -no-tray to ExecStart to never show the icon.
 [Unit]
 Description=Love Thunder (War Thunder -> Lovense bridge)
-After=network-online.target
+PartOf=graphical-session.target
+After=graphical-session.target
 
 [Service]
 ExecStart=%h/.local/bin/lovethunder
@@ -18,4 +23,4 @@ KillSignal=SIGTERM
 TimeoutStopSec=5
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target

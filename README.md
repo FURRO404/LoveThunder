@@ -254,11 +254,15 @@ background with the tray icon; a later launch just opens the panel (see [One cop
   `org.freedesktop.portal.Desktop` permission the manifest already has). The desktop may ask you
   to allow it. The sandbox cannot see the host autostart folder, so the panel shows the portal's
   last answer; if you remove the entry by hand in your desktop settings, toggle it off and on.
-- **systemd (optional, plain binary):** copy the binary to `~/.local/bin/`, then
+- **systemd (optional, plain binary):** the XDG autostart entry above is the main path. If you
+  prefer systemd, copy the binary to `~/.local/bin/`, then
   ```sh
   cp packaging/linux/lovethunder.service ~/.config/systemd/user/
   systemctl --user daemon-reload && systemctl --user enable --now lovethunder
   ```
+  The unit starts with `graphical-session.target`, so it needs a desktop that starts that target
+  (GNOME, KDE Plasma and most systemd-based sessions). Do not turn on both this unit and
+  "Start at login": the second copy only opens the panel of the first and exits.
 
 ## Build and package
 
