@@ -1,0 +1,104 @@
+//go:build linux || windows
+
+package tray
+
+import (
+	"log"
+	"runtime"
+	"time"
+
+	"fyne.io/systray"
+)
+
+// Supported is true when this build has a tray.
+const Supported = true
+
+// Options wires the tray to the app.
+type Options struct {
+	Status func() Status // polled every 2 s for the menu lines and tooltip
+	Open   func()        // "Open panel" and left-click
+	Quit   func()        // "Quit": must start the shutdown; Run returns after Stop
+}
+
+// Run shows the tray icon and blocks until Stop is called.
+// A tray failure is logged and Run returns, so the caller can carry on headless.
+func Run(o Options) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("tray failed, running without it: %v", r)
+		}
+	}()
+	systray.Run(func() { setup(o) }, nil)
+}
+
+// Stop removes the icon and makes Run return.
+func Stop() { systray.Quit() }
+
+func setup(o Options) {
+	setIcon()
+	systray.SetTitle("Love Thunder")
+	systray.SetTooltip("Love Thunder")
+	systray.SetOnTapped(o.Open)
+
+	open := systray.AddMenuItem("Open panel", "Open the control panel in the browser")
+	systray.AddSeparator()
+	wtLine := systray.AddMenuItem("War Thunder: ...", "")
+	wtLine.Disable()
+	toyLine := systray.AddMenuItem("Toy: ...", "")
+	toyLine.Disable()
+	stopLine := systray.AddMenuItem(StopLine, "")
+	stopLine.Disable()
+	stopLine.Hide()
+	systray.AddSeparator()
+	quit := systray.AddMenuItem("Quit", "Stop the toy and exit")
+
+	var last Status
+	first := true
+	update := func() {
+		s := o.Status()
+		if !first && s == last {
+			return
+		}
+		first, last = false, s
+		wtLine.SetTitle(s.WTLine())
+		toyLine.SetTitle(s.ToyLine())
+		if s.Stopped {
+			stopLine.Show()
+		} else {
+			stopLine.Hide()
+		}
+		systray.SetTooltip(s.Tooltip())
+	}
+	update()
+
+	go func() {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-open.ClickedCh:
+				o.Open()
+			case <-quit.ClickedCh:
+				quit.Disable()
+				quit.SetTitle("Quitting...")
+				o.Quit()
+			case <-t.C:
+				update()
+			}
+		}
+	}()
+}
+
+func setIcon() {
+	// on Linux SetIcon panics if the session bus went away; the app must keep running
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("tray: set icon: %v", r)
+		}
+	}()
+	if runtime.GOOS == "windows" {
+		systray.SetIcon(ICO(16, 32, 48))
+	} else {
+		systray.SetIcon(PNG(64))
+	}
+}
