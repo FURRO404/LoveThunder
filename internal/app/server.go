@@ -1,0 +1,195 @@
+package app
+
+import (
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"runtime"
+	"strings"
+	"time"
+
+	"lovethunder/internal/config"
+	"lovethunder/internal/lovense"
+	"lovethunder/internal/rules"
+	"lovethunder/internal/wt"
+)
+
+//go:embed static
+var static embed.FS
+
+// Handler returns the panel and its JSON API.
+func (a *App) Handler() http.Handler {
+	mux := http.NewServeMux()
+	sub, _ := fs.Sub(static, "static")
+	mux.Handle("GET /", http.FileServerFS(sub))
+
+	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
+		s := a.Engine.Settings()
+		writeJSON(w, map[string]any{
+			"version":    Version,
+			"wt":         a.Poller.Status(),
+			"wtUrl":      a.wtURL(),
+			"lovense":    a.Lovense(),
+			"enabled":    s.Enabled,
+			"stopped":    a.Engine.Stopped(),
+			"lastError":  a.Engine.LastError(),
+			"nickname":   a.nickname(),
+			"configPath": a.Path,
+			"forceMock":  a.ForceMock,
+		})
+	})
+	mux.HandleFunc("GET /api/meta", func(w http.ResponseWriter, r *http.Request) {
+		fns := []string{"Vibrate", "Rotate", "Pump", "Thrusting", "Fingering", "Suction", "Depth", "Oscillate", "All"}
+		writeJSON(w, map[string]any{
+			"events":    wt.AllEventTypes,
+			"functions": fns,
+			"ranges":    lovense.FunctionMax,
+			"presets":   lovense.Presets,
+			"os":        runtime.GOOS,
+			"autostart": autostartHelp(),
+		})
+	})
+	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.Config()) })
+	mux.HandleFunc("PUT /api/config", func(w http.ResponseWriter, r *http.Request) {
+		var c config.Config
+		if !readJSON(w, r, &c) {
+			return
+		}
+		if err := a.SetConfig(c); err != nil {
+			httpErr(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, a.Config())
+	})
+	mux.HandleFunc("GET /api/defaults", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, rules.Defaults()) })
+	mux.HandleFunc("POST /api/test", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ ID string }
+		if !readJSON(w, r, &b) {
+			return
+		}
+		o, err := a.Test(b.ID)
+		if err != nil {
+			httpErr(w, http.StatusNotFound, err)
+			return
+		}
+		writeJSON(w, o)
+	})
+	mux.HandleFunc("POST /api/simulate", func(w http.ResponseWriter, r *http.Request) {
+		var ev wt.Event
+		if !readJSON(w, r, &ev) {
+			return
+		}
+		writeJSON(w, a.Simulate(ev))
+	})
+	mux.HandleFunc("POST /api/stop", func(w http.ResponseWriter, r *http.Request) {
+		err := a.Engine.Panic(r.Context())
+		a.Logf("info", "PANIC STOP pressed: output latched off")
+		if err != nil {
+			a.Logf("error", "stop command failed: %v", err)
+		}
+		writeJSON(w, map[string]any{"stopped": true, "error": errString(err)})
+	})
+	mux.HandleFunc("POST /api/arm", func(w http.ResponseWriter, r *http.Request) {
+		a.Engine.Arm()
+		a.Logf("info", "output re-armed")
+		writeJSON(w, map[string]any{"stopped": false})
+	})
+	mux.HandleFunc("POST /api/toys/refresh", func(w http.ResponseWriter, r *http.Request) {
+		a.RefreshToys()
+		writeJSON(w, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.Logs()) })
+	mux.HandleFunc("GET /api/stream", a.stream)
+	return guard(mux)
+}
+
+// guard blocks DNS rebinding (Host check) and cross-site writes (custom header,
+// which a plain cross-origin form or fetch cannot send without a preflight we never allow).
+func guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.Trim(host, "[]")
+		if host != "localhost" && host != "127.0.0.1" && host != "::1" {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Love-Thunder") != "1" {
+			http.Error(w, "missing X-Love-Thunder header", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'")
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) stream(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "no streaming", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	ch, cancel := a.Subscribe()
+	defer cancel()
+	fmt.Fprint(w, ": hi\n\n")
+	fl.Flush()
+	ping := time.NewTicker(20 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+		case e := <-ch:
+			b, _ := json.Marshal(e)
+			fmt.Fprintf(w, "data: %s\n\n", b)
+		}
+		fl.Flush()
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err := dec.Decode(v); err != nil {
+		httpErr(w, http.StatusBadRequest, err)
+		return false
+	}
+	return true
+}
+
+func httpErr(w http.ResponseWriter, code int, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func autostartHelp() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "The installer can add a Startup shortcut. By hand: press Win+R, type shell:startup, and put a shortcut to LoveThunder.exe there."
+	case "darwin":
+		return "Add LoveThunder to System Settings > General > Login Items."
+	}
+	return "Flatpak: copy packaging/linux/io.github.lovethunder.LoveThunder.desktop to ~/.config/autostart/. Plain binary: install packaging/linux/lovethunder.service to ~/.config/systemd/user/ and run: systemctl --user enable --now lovethunder"
+}

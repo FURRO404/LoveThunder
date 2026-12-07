@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Love Thunder</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><h1>Love Thunder</h1><span id="version" class="muted"></span></div>
+  <div class="pills">
+    <span class="pill" id="pill-wt" title="War Thunder localhost:8111">War Thunder: ...</span>
+    <span class="pill" id="pill-lov" title="Lovense link">Lovense: ...</span>
+    <span class="pill" id="pill-out">Output: ...</span>
+  </div>
+  <button id="stop" class="stop" title="Stop all toys now and block output (Esc)">STOP</button>
+  <button id="arm" class="arm hidden">Re-arm</button>
+</header>
+
+<main>
+  <section class="col">
+    <div class="card">
+      <h2>Output</h2>
+      <label class="switch"><input type="checkbox" id="s-enabled"><span>Output enabled</span></label>
+      <label class="range">Intensity <output id="o-intensity"></output>
+        <input type="range" id="s-intensity" min="0" max="1" step="0.05"></label>
+      <label class="range">Max strength cap <output id="o-cap"></output>
+        <input type="range" id="s-cap" min="0" max="1" step="0.05"></label>
+      <div class="row">
+        <label>Max duration (s)<input type="number" id="s-maxdur" min="1" max="60" step="1"></label>
+        <label>Min interval, continuous (ms)<input type="number" id="s-minint" min="100" max="10000" step="50"></label>
+      </div>
+      <label class="switch"><input type="checkbox" id="s-presets"><span>Allow Lovense presets (they ignore the cap)</span></label>
+      <p class="hint">Every command ends by itself (no endless runs). Esc or STOP halts all toys.</p>
+    </div>
+
+    <div class="card">
+      <h2>War Thunder</h2>
+      <label>Your in-game nickname<input id="c-nick" placeholder="needed to tell your kills from others" autocomplete="off"></label>
+      <div class="row">
+        <label>Host<input id="c-wthost"></label>
+        <label>Port<input type="number" id="c-wtport" min="1" max="65535"></label>
+      </div>
+      <p class="hint">Turn on the game's web map: in Options > Main parameters, enable "Allow web UI" (or similar) so the game serves localhost:8111.</p>
+      <p id="wt-detail" class="muted"></p>
+    </div>
+
+    <div class="card">
+      <h2>Lovense</h2>
+      <label>Connection
+        <select id="c-lovmode">
+          <option value="mock">Dry-run (no toy, logs only)</option>
+          <option value="pc">Lovense Remote / Connect on this PC</option>
+          <option value="lan">Game Mode on phone (LAN IP)</option>
+          <option value="custom">Custom</option>
+        </select></label>
+      <div class="row">
+        <label>Host / IP<input id="c-lovhost"></label>
+        <label>Port<input type="number" id="c-lovport" min="1" max="65535"></label>
+        <label class="switch small"><input type="checkbox" id="c-lovhttps"><span>HTTPS</span></label>
+      </div>
+      <p class="hint">PC: open Lovense Remote, connect the toy. Phone: Lovense Remote > Discover > Game Mode > Enable LAN, then enter the Local IP and port shown there (HTTP 20010 or HTTPS 30010).</p>
+      <p id="lov-detail" class="muted"></p>
+      <div class="toys-head"><h3>Toys</h3><button id="toys-refresh" class="ghost">Refresh</button></div>
+      <ul id="toys" class="toys"></ul>
+      <p class="hint">Tick toys to target only them. None ticked = all toys.</p>
+    </div>
+    <button id="save-conn" class="primary wide">Save connection settings</button>
+  </section>
+
+  <section class="col wide">
+    <div class="card">
+      <div class="card-head">
+        <h2>Rules</h2>
+        <div class="actions">
+          <button id="rule-add" class="ghost">Add rule</button>
+          <button id="rule-reset" class="ghost">Reset to defaults</button>
+          <button id="rule-export" class="ghost">Edit as JSON</button>
+        </div>
+      </div>
+      <table class="rules">
+        <thead><tr><th></th><th>Rule</th><th>When</th><th>Does</th><th title="Priority">Prio</th><th></th></tr></thead>
+        <tbody id="rules"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Live log</h2>
+        <div class="actions">
+          <select id="sim-type" title="Event to simulate"></select>
+          <select id="sim-target"><option value="">any</option><option>ground</option><option>air</option><option>tank</option></select>
+          <input id="sim-value" type="number" step="0.1" value="1" title="value / severity / G" class="tiny">
+          <input id="sim-streak" type="number" min="0" value="1" title="streak" class="tiny">
+          <button id="sim-go" class="ghost">Simulate</button>
+          <label class="switch small"><input type="checkbox" id="log-skips"><span>show skips</span></label>
+        </div>
+      </div>
+      <ol id="log" class="log"></ol>
+    </div>
+
+    <div class="card muted-card">
+      <h2>Autostart</h2>
+      <p id="autostart"></p>
+      <p class="muted">Config file: <code id="cfgpath"></code></p>
+    </div>
+  </section>
+</main>
+
+<dialog id="editor">
+  <form method="dialog" id="ed-form">
+    <h2 id="ed-title">Edit rule</h2>
+    <div class="grid">
+      <label>ID<input id="e-id" required pattern="[a-z0-9-]+"></label>
+      <label class="span2">Name<input id="e-name"></label>
+      <label>Event<select id="e-event"></select></label>
+      <label>Target<select id="e-target"><option value="">any</option><option>ground</option><option>air</option><option>tank</option></select></label>
+      <label class="switch"><input type="checkbox" id="e-enabled"><span>Enabled</span></label>
+      <label>Min streak<input type="number" id="e-minstreak" min="0"></label>
+      <label>Min value<input type="number" id="e-minvalue" step="0.1"></label>
+      <label>Max value<input type="number" id="e-maxvalue" step="0.1"></label>
+      <label>Priority<input type="number" id="e-priority" min="0" max="100"></label>
+      <label>Cooldown (ms)<input type="number" id="e-cooldown" min="0" step="100"></label>
+      <span></span>
+    </div>
+    <h3>Action</h3>
+    <div class="grid">
+      <label>Type<select id="e-type"><option>function</option><option>pattern</option><option>preset</option><option>stop</option></select></label>
+      <label data-for="function pattern">Function<select id="e-function"></select></label>
+      <label data-for="preset">Preset<select id="e-preset"></select></label>
+      <label data-for="function pattern">Strength <output id="o-estr"></output><input type="range" id="e-strength" min="0" max="1" step="0.05"></label>
+      <label data-for="function pattern preset">Duration (s)<input type="number" id="e-duration" min="1" max="60" step="0.5"></label>
+      <label data-for="function">Loop on (s)<input type="number" id="e-loopon" min="0" step="0.5"></label>
+      <label data-for="function">Loop off (s)<input type="number" id="e-loopoff" min="0" step="0.5"></label>
+      <label data-for="pattern" class="span2">Pattern steps 0..1, comma separated (max 50)<input id="e-steps"></label>
+      <label data-for="pattern">Step (ms)<input type="number" id="e-stepms" min="110" step="10"></label>
+      <div data-for="pattern" class="span3 preview" id="e-preview"></div>
+    </div>
+    <h3>Scale strength by</h3>
+    <div class="grid">
+      <label>By<select id="e-scaleby"><option value="">nothing</option><option>value</option><option>streak</option></select></label>
+      <label data-scale>From<input type="number" id="e-sfrom" step="0.1"></label>
+      <label data-scale>To<input type="number" id="e-sto" step="0.1"></label>
+      <label data-scale>Factor at from<input type="number" id="e-smin" step="0.05"></label>
+      <label data-scale>Factor at to<input type="number" id="e-smax" step="0.05"></label>
+    </div>
+    <p class="hint">Final strength = strength x scale factor x intensity, then clipped to the cap.</p>
+    <p id="ed-error" class="error"></p>
+    <div class="dlg-actions">
+      <button type="button" id="ed-delete" class="danger ghost">Delete</button>
+      <span class="spacer"></span>
+      <button type="button" id="ed-test" class="ghost">Test (saved version)</button>
+      <button value="cancel" formnovalidate class="ghost">Cancel</button>
+      <button type="button" id="ed-save" class="primary">Save rule</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="jsondlg">
+  <form method="dialog">
+    <h2>Rules as JSON</h2>
+    <textarea id="json-text" spellcheck="false"></textarea>
+    <p id="json-error" class="error"></p>
+    <div class="dlg-actions"><span class="spacer"></span>
+      <button value="cancel" class="ghost">Cancel</button>
+      <button type="button" id="json-save" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

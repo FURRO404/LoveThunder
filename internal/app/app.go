@@ -1,0 +1,342 @@
+// Package app wires the 8111 poller, the rule engine, the toy link and the web panel.
+package app
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"sync"
+	"time"
+
+	"lovethunder/internal/config"
+	"lovethunder/internal/lovense"
+	"lovethunder/internal/rules"
+	"lovethunder/internal/wt"
+)
+
+// Version is set at build time with -ldflags "-X lovethunder/internal/app.Version=..."
+var Version = "dev"
+
+// LogEntry is one line of the live log.
+type LogEntry struct {
+	ID      int64          `json:"id"`
+	Time    time.Time      `json:"time"`
+	Kind    string         `json:"kind"` // event | sent | skip | error | info
+	Text    string         `json:"text"`
+	Outcome *rules.Outcome `json:"outcome,omitempty"`
+}
+
+// LovenseStatus is the toy side state for the panel.
+type LovenseStatus struct {
+	Mode    string        `json:"mode"` // mock | local
+	URL     string        `json:"url"`
+	OK      bool          `json:"ok"`
+	Error   string        `json:"error,omitempty"`
+	Toys    []lovense.Toy `json:"toys"`
+	Checked time.Time     `json:"checked"`
+}
+
+// App is the running program.
+type App struct {
+	Path      string
+	ForceMock bool
+
+	mu      sync.Mutex
+	cfg     config.Config
+	lov     LovenseStatus
+	logs    []LogEntry
+	nextID  int64
+	subs    map[chan LogEntry]struct{}
+	mock    *lovense.Mock
+	real    *lovense.HTTP
+	Engine  *rules.Engine
+	Poller  *wt.Poller
+	refresh chan struct{}
+}
+
+// New builds the app from a config file path.
+func New(path string, forceMock bool) (*App, error) {
+	cfg, err := config.Load(path)
+	a := &App{Path: path, ForceMock: forceMock, cfg: cfg, subs: map[chan LogEntry]struct{}{},
+		mock: &lovense.Mock{}, refresh: make(chan struct{}, 1)}
+	a.real = lovense.NewHTTP(a.lovenseURL)
+	a.Engine = rules.NewEngine(a.mock, nil, cfg.Settings)
+	if rerr := a.Engine.SetRules(cfg.Rules); rerr != nil {
+		a.Logf("error", "config rules invalid, using defaults: %v", rerr)
+		a.Engine.SetRules(rules.Defaults())
+	}
+	a.applyClient()
+	a.Poller = wt.NewPoller(a.wtURL, a.nickname, a.onEvent)
+	if err != nil {
+		a.Logf("error", "could not read config (%v), using defaults", err)
+	}
+	return a, nil
+}
+
+func (a *App) wtURL() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return fmt.Sprintf("http://%s:%d", a.cfg.WT.Host, a.cfg.WT.Port)
+}
+
+func (a *App) nickname() string { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.WT.Nickname }
+
+func (a *App) lovenseURL() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return lovense.BaseURL(a.cfg.Lovense.Host, a.cfg.Lovense.Port, a.cfg.Lovense.HTTPS)
+}
+
+func (a *App) mockMode() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ForceMock || a.cfg.Lovense.Mock
+}
+
+func (a *App) applyClient() {
+	if a.mockMode() {
+		a.Engine.SetClient(a.mock)
+	} else {
+		a.Engine.SetClient(a.real)
+	}
+	select {
+	case a.refresh <- struct{}{}:
+	default:
+	}
+}
+
+// Config returns a copy of the current config, with live rules and settings.
+func (a *App) Config() config.Config {
+	a.mu.Lock()
+	c := a.cfg
+	a.mu.Unlock()
+	c.Rules = a.Engine.Rules()
+	c.Settings = a.Engine.Settings()
+	return c
+}
+
+// SetConfig validates, applies and saves a new config.
+func (a *App) SetConfig(c config.Config) error {
+	if c.WT.Port <= 0 || c.WT.Port > 65535 || c.Lovense.Port <= 0 || c.Lovense.Port > 65535 {
+		return fmt.Errorf("ports must be 1..65535")
+	}
+	s := c.Settings
+	if s.Cap < 0 || s.Cap > 1 || s.Intensity < 0 || s.Intensity > 1 {
+		return fmt.Errorf("cap and intensity must be 0..1")
+	}
+	if s.MaxDurationSec <= 0 || s.MaxDurationSec > 60 {
+		return fmt.Errorf("max duration must be 1..60 s")
+	}
+	if err := a.Engine.SetRules(c.Rules); err != nil {
+		return err
+	}
+	wasEnabled := a.Engine.Settings().Enabled
+	a.Engine.SetSettings(s)
+	a.mu.Lock()
+	if c.PanelPort == 0 {
+		c.PanelPort = a.cfg.PanelPort
+	}
+	a.cfg = c
+	a.mu.Unlock()
+	a.applyClient()
+	if wasEnabled && !s.Enabled {
+		a.Engine.StopToys(context.Background())
+	}
+	a.Logf("info", "config saved")
+	return config.Save(a.Path, c)
+}
+
+// Lovense returns the toy side status.
+func (a *App) Lovense() LovenseStatus {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.lov
+}
+
+// RefreshToys asks the toy loop to poll now.
+func (a *App) RefreshToys() {
+	select {
+	case a.refresh <- struct{}{}:
+	default:
+	}
+}
+
+func (a *App) checkToys(ctx context.Context) {
+	mock := a.mockMode()
+	st := LovenseStatus{Mode: "local", URL: a.lovenseURL(), Checked: time.Now()}
+	var c lovense.Client = a.real
+	if mock {
+		st.Mode, st.URL, c = "mock", "dry-run (no toy)", a.mock
+	}
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	toys, err := c.GetToys(cctx)
+	cancel()
+	st.Toys = toys
+	if err != nil {
+		st.Error = err.Error()
+	} else {
+		st.OK = true
+	}
+	a.mu.Lock()
+	was := a.lov.OK
+	a.lov = st
+	a.mu.Unlock()
+	if was != st.OK {
+		if st.OK {
+			a.Logf("info", "Lovense connected (%s), %d toy(s)", st.Mode, len(toys))
+		} else {
+			a.Logf("error", "Lovense not reachable: %s", st.Error)
+		}
+	}
+}
+
+// Run starts the poller and the toy loop. It blocks until ctx ends, then stops the toys.
+func (a *App) Run(ctx context.Context) {
+	go a.Poller.Run(ctx)
+	go func() {
+		wasUp := false
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+			up := a.Poller.Status().Connected
+			if up != wasUp {
+				if up {
+					a.Logf("info", "War Thunder 8111 connected")
+				} else {
+					a.Logf("info", "War Thunder 8111 not reachable (game closed or web UI off)")
+				}
+				wasUp = up
+			}
+		}
+	}()
+	a.checkToys(ctx)
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			a.Engine.StopToys(sctx)
+			cancel()
+			return
+		case <-t.C:
+		case <-a.refresh:
+		}
+		a.checkToys(ctx)
+	}
+}
+
+func (a *App) onEvent(ev wt.Event) {
+	o := a.Engine.Handle(context.Background(), ev)
+	a.logOutcome(o, wt.Continuous(ev.Type))
+}
+
+// Simulate pushes a fake event through the rules (panel "simulate").
+func (a *App) Simulate(ev wt.Event) rules.Outcome {
+	ev.Time = time.Now()
+	if ev.Text == "" {
+		ev.Text = "simulated"
+	}
+	o := a.Engine.Handle(context.Background(), ev)
+	a.logOutcome(o, false)
+	return o
+}
+
+// Test fires one rule.
+func (a *App) Test(id string) (rules.Outcome, error) {
+	o, err := a.Engine.Test(context.Background(), id)
+	if err == nil {
+		a.logOutcome(o, false)
+	}
+	return o, err
+}
+
+func describe(ev wt.Event) string {
+	s := ev.Type
+	if ev.Target != "" {
+		s += " [" + ev.Target + "]"
+	}
+	if ev.Streak > 0 {
+		s += " streak " + strconv.Itoa(ev.Streak)
+	}
+	if ev.Value != 0 && ev.Type != "kill" {
+		s += " value " + strconv.FormatFloat(ev.Value, 'f', 2, 64)
+	}
+	if ev.Text != "" {
+		s += " - " + ev.Text
+	}
+	return s
+}
+
+func (a *App) logOutcome(o rules.Outcome, quiet bool) {
+	if quiet && !o.Sent {
+		return // continuous events that did nothing would flood the log
+	}
+	kind := "skip"
+	text := describe(o.Event)
+	switch {
+	case o.Sent:
+		kind = "sent"
+		text += " -> " + o.RuleID + ": " + o.Command
+	case o.Reason == "no rule":
+		kind = "event"
+	case o.Command != "":
+		kind = "error"
+		text += " -> " + o.RuleID + " failed: " + o.Reason
+	default:
+		text += " -> " + o.RuleID + " skipped: " + o.Reason
+	}
+	oc := o
+	a.add(LogEntry{Kind: kind, Text: text, Outcome: &oc})
+}
+
+// Logf adds an info or error line.
+func (a *App) Logf(kind, format string, args ...any) {
+	a.add(LogEntry{Kind: kind, Text: fmt.Sprintf(format, args...)})
+}
+
+func (a *App) add(e LogEntry) {
+	a.mu.Lock()
+	a.nextID++
+	e.ID = a.nextID
+	if e.Time.IsZero() {
+		e.Time = time.Now()
+	}
+	a.logs = append(a.logs, e)
+	if len(a.logs) > 300 {
+		a.logs = a.logs[len(a.logs)-300:]
+	}
+	for ch := range a.subs {
+		select {
+		case ch <- e:
+		default: // slow client: drop
+		}
+	}
+	a.mu.Unlock()
+}
+
+// Logs returns recent log lines.
+func (a *App) Logs() []LogEntry {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]LogEntry(nil), a.logs...)
+}
+
+// Subscribe returns a channel of new log lines and a cancel func.
+func (a *App) Subscribe() (chan LogEntry, func()) {
+	ch := make(chan LogEntry, 64)
+	a.mu.Lock()
+	a.subs[ch] = struct{}{}
+	a.mu.Unlock()
+	return ch, func() {
+		a.mu.Lock()
+		delete(a.subs, ch)
+		a.mu.Unlock()
+	}
+}
+
+// PanelPort returns the configured panel port.
+func (a *App) PanelPort() int { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.PanelPort }
