@@ -191,7 +191,12 @@ func defaultConfigHelp() string {
 
 func trayStatus(a *app.App) tray.Status {
 	wt, lov := a.Poller.Status(), a.Lovense()
+	upd := ""
+	if u := a.Updater.Status(); u.Available {
+		upd = u.Latest
+	}
 	return tray.Status{
+		Update:      upd,
 		WTConnected: wt.Connected,
 		InBattle:    wt.InBattle,
 		ToyMock:     lov.Mode == "mock",

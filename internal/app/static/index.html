@@ -18,6 +18,12 @@
   <button id="stop" class="stop" title="Stop all toys now and block output (Esc)">STOP</button>
   <button id="arm" class="arm hidden">Re-arm</button>
 </header>
+<div id="update-banner" class="banner hidden">
+  <span id="update-text"></span>
+  <a id="update-link" target="_blank" rel="noopener noreferrer">Release page</a>
+  <span class="muted">Nothing is installed automatically.</span>
+  <button id="update-dismiss" class="ghost small">Hide</button>
+</div>
 
 <main>
   <section class="col">
@@ -102,9 +108,12 @@
     </div>
 
     <div class="card muted-card">
-      <h2>Autostart</h2>
+      <h2>App</h2>
       <label class="switch"><input type="checkbox" id="as-enabled"><span>Start Love Thunder when I log in</span></label>
       <p id="as-detail" class="muted"></p>
+      <label class="switch"><input type="checkbox" id="up-enabled"><span>Check for updates once a day</span></label>
+      <p class="muted"><span id="up-detail"></span> <button id="up-now" class="ghost small">Check now</button></p>
+      <p class="hint">Only asks GitHub for the latest release of <code id="up-repo"></code>. Sends nothing about you, never installs anything.</p>
       <p class="muted">Config file: <code id="cfgpath"></code></p>
     </div>
   </section>

@@ -11,8 +11,12 @@ type Status struct {
 	ToyMock     bool // dry-run, no real toy
 	ToyOK       bool
 	Toys        int
-	Stopped     bool // STOP latched in the panel
+	Stopped     bool   // STOP latched in the panel
+	Update      string // newer release tag, "" when none
 }
+
+// UpdateLine is shown when a newer release exists.
+func (s Status) UpdateLine() string { return "Update available: " + s.Update + " (see the panel)" }
 
 // WTLine is the War Thunder menu line.
 func (s Status) WTLine() string {

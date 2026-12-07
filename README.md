@@ -124,6 +124,21 @@ The panel also has **Simulate** (push any event through the rules) and **Test** 
   the log anyway. The config file and its folder are owner-only (`0600` / `0700`); a config that
   others can read is tightened on start.
 
+## Update check
+
+Once a day (and when you press **Check now** in the panel's App card) Love Thunder asks the public
+GitHub releases API for the latest release of one repository. If it is newer, the panel shows a
+banner with a link to the release page and the tray menu shows an "Update available" line.
+
+- It **only notifies**. It never downloads or installs anything.
+- No telemetry: an anonymous `GET /repos/<owner>/<repo>/releases/latest` with a fixed
+  `User-Agent: LoveThunder-update-check`. No version, id, nickname or cookie is sent.
+- On by default; turn it off in the panel (App card) or with `"updateCheck": false` in the config.
+- The repository is `update.DefaultRepo` in `internal/update/update.go` (placeholder
+  `owner/LoveThunder`; set it before you publish a build), or `"updateRepo": "owner/repo"` in the
+  config. While it is still the placeholder, no request is made at all.
+- Links only ever point to `https://github.com/<owner>/<repo>/...`.
+
 ## Lovense terms
 
 Our reading of the Lovense developer pages (December 2026, not legal advice; check them yourself,

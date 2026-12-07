@@ -36,6 +36,9 @@ type Config struct {
 	Lovense   Lovense        `json:"lovense"`
 	Settings  rules.Settings `json:"settings"`
 	Rules     []rules.Rule   `json:"rules"`
+
+	UpdateCheck bool   `json:"updateCheck"`          // ask GitHub once a day for a new release (notify only)
+	UpdateRepo  string `json:"updateRepo,omitempty"` // owner/repo, empty = the built-in default
 }
 
 // DefaultBind keeps the panel on this PC only.
@@ -59,6 +62,8 @@ func Default() Config {
 		Lovense:   Lovense{Host: "127.0.0.1", Port: 30010, HTTPS: true, Mock: true},
 		Settings:  rules.DefaultSettings(),
 		Rules:     rules.Defaults(),
+
+		UpdateCheck: true,
 	}
 }
 

@@ -81,3 +81,9 @@ func TestStatusLines(t *testing.T) {
 		t.Error("StopLine")
 	}
 }
+
+func TestUpdateLine(t *testing.T) {
+	if got := (Status{Update: "v1.2.0"}).UpdateLine(); got != "Update available: v1.2.0 (see the panel)" {
+		t.Fatal(got)
+	}
+}

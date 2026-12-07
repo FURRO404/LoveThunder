@@ -49,6 +49,7 @@ async function refreshStatus() {
     else pill("pill-out", "Output: armed", "ok");
     $("arm").classList.toggle("hidden", !s.stopped);
     $("cfgpath").textContent = s.configPath;
+    showUpdate(s.update);
   } catch (e) {
     pill("pill-wt", "panel offline", "bad");
   }
@@ -280,6 +281,31 @@ function stream() {
 $("sim-go").addEventListener("click", async () => {
   const ev = { type: $("sim-type").value, target: $("sim-target").value, value: +$("sim-value").value, streak: +$("sim-streak").value };
   try { await api("POST", "/api/simulate", ev); } catch (e) { alert(e.message); }
+});
+
+// ---------- updates ----------
+let updateHidden = sessionStorage.getItem("lt-update-hidden") || "";
+function showUpdate(u) {
+  if (!u) return;
+  const show = u.available && u.latest !== updateHidden;
+  $("update-banner").classList.toggle("hidden", !show);
+  if (u.available) {
+    $("update-text").textContent = `Love Thunder ${u.latest} is out (you have ${u.current}).`;
+    if (/^https:\/\/github\.com\//.test(u.url)) $("update-link").href = u.url;
+  }
+  $("up-repo").textContent = u.repo;
+  $("up-enabled").checked = u.enabled;
+  const when = u.checked && !u.checked.startsWith("0001") ? "last checked " + new Date(u.checked).toLocaleString() : "not checked yet";
+  $("up-detail").textContent = (u.available ? u.latest + " available, " : u.latest ? "up to date, " : "") + when + (u.error ? " - " + u.error : "");
+}
+$("update-dismiss").addEventListener("click", () => {
+  updateHidden = $("update-text").textContent.split(" ")[2]; sessionStorage.setItem("lt-update-hidden", updateHidden);
+  $("update-banner").classList.add("hidden");
+});
+$("up-enabled").addEventListener("change", () => { cfg.updateCheck = $("up-enabled").checked; save(); });
+$("up-now").addEventListener("click", async () => {
+  $("up-detail").textContent = "checking...";
+  try { showUpdate(await api("POST", "/api/update/check")); } catch (e) { $("up-detail").textContent = e.message; }
 });
 
 // ---------- autostart ----------

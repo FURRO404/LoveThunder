@@ -41,6 +41,7 @@ func (a *App) Handler() http.Handler {
 			"configPath": a.Path,
 			"forceMock":  a.ForceMock,
 			"notice":     a.NoticeAccepted(),
+			"update":     a.Updater.Status(),
 		})
 	})
 	mux.HandleFunc("GET /api/meta", func(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +120,13 @@ func (a *App) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, map[string]any{"notice": true})
+	})
+	mux.HandleFunc("POST /api/update/check", func(w http.ResponseWriter, r *http.Request) {
+		res, err := a.Updater.Check(r.Context())
+		if err != nil {
+			res.Error = err.Error()
+		}
+		writeJSON(w, res)
 	})
 	mux.HandleFunc("GET /api/autostart", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.AutostartState()) })
 	mux.HandleFunc("PUT /api/autostart", func(w http.ResponseWriter, r *http.Request) {

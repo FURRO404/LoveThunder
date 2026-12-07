@@ -14,6 +14,7 @@ import (
 	"lovethunder/internal/redact"
 	"lovethunder/internal/rules"
 	"lovethunder/internal/state"
+	"lovethunder/internal/update"
 	"lovethunder/internal/wt"
 )
 
@@ -53,6 +54,7 @@ type App struct {
 	Path      string
 	ForceMock bool
 	State     *state.Store
+	Updater   *update.Checker
 	Autostart autostart.Manager // nil when this system has no autostart support
 	asMu      sync.Mutex        // one autostart change at a time (the portal may show a dialog)
 
@@ -83,6 +85,15 @@ func New(path string, forceMock bool) (*App, error) {
 	}
 	a.applyClient()
 	a.Poller = wt.NewPoller(a.wtURL, a.nickname, a.onEvent)
+	a.Updater = &update.Checker{
+		Current: Version,
+		Repo:    func() string { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.UpdateRepo },
+		Enabled: func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.UpdateCheck },
+		Store:   func() *state.Store { return a.State },
+		Notify: func(r update.Result) {
+			a.Logf("info", "Love Thunder %s is out (you have %s): %s. Nothing is installed automatically.", r.Latest, r.Current, r.URL)
+		},
+	}
 	if err != nil {
 		a.Logf("error", "could not read config (%v), using defaults", err)
 	}
@@ -142,6 +153,9 @@ func (a *App) SetConfig(c config.Config) error {
 	}
 	if s.MaxDurationSec <= 0 || s.MaxDurationSec > 60 {
 		return fmt.Errorf("max duration must be 1..60 s")
+	}
+	if c.UpdateRepo != "" && !update.ValidRepo(c.UpdateRepo) {
+		return fmt.Errorf("update repository must look like owner/repo")
 	}
 	if err := a.Engine.SetRules(c.Rules); err != nil {
 		return err
@@ -212,6 +226,7 @@ func (a *App) checkToys(ctx context.Context) {
 // Run starts the poller and the toy loop. It blocks until ctx ends, then stops the toys.
 func (a *App) Run(ctx context.Context) {
 	go a.Poller.Run(ctx)
+	go a.Updater.Run(ctx)
 	go func() {
 		wasUp := false
 		for {

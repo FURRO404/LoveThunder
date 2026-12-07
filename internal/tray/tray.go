@@ -53,6 +53,8 @@ func setup(o Options) {
 	stopLine := systray.AddMenuItem(StopLine, "")
 	stopLine.Disable()
 	stopLine.Hide()
+	updLine := systray.AddMenuItem("Update available", "A newer Love Thunder release is out. Nothing is installed automatically.")
+	updLine.Hide()
 	systray.AddSeparator()
 	var login *systray.MenuItem
 	loginCh := make(<-chan struct{})
@@ -76,6 +78,8 @@ func setup(o Options) {
 			stopLine.Show()
 		} else {
 			stopLine.Hide()
+			updLine := systray.AddMenuItem("Update available", "A newer Love Thunder release is out. Nothing is installed automatically.")
+			updLine.Hide()
 		}
 		systray.SetTooltip(s.Tooltip())
 	}
@@ -97,6 +101,8 @@ func setup(o Options) {
 		for {
 			select {
 			case <-open.ClickedCh:
+				o.Open()
+			case <-updLine.ClickedCh:
 				o.Open()
 			case <-quit.ClickedCh:
 				quit.Disable()

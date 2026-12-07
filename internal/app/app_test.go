@@ -226,3 +226,36 @@ func TestNotice(t *testing.T) {
 		t.Fatal("panel footer has no disclaimer")
 	}
 }
+
+func TestUpdateAPI(t *testing.T) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"tag_name":"v9.9.9","html_url":"https://github.com/me/LoveThunder/releases/tag/v9.9.9"}`))
+	}))
+	defer gh.Close()
+	a, h := newTest(t)
+	host := "127.0.0.1:8112"
+	if !a.Config().UpdateCheck {
+		t.Fatal("update check must be on by default")
+	}
+	a.Updater.API, a.Updater.Current = gh.URL, "v1.0.0"
+	c := a.Config()
+	c.UpdateRepo = "bad repo"
+	b, _ := json.Marshal(c)
+	if w := do(h, "PUT", "/api/config", string(b), true, host); w.Code != 400 {
+		t.Fatalf("bad repo accepted: %d", w.Code)
+	}
+	c.UpdateRepo = "me/LoveThunder"
+	b, _ = json.Marshal(c)
+	if w := do(h, "PUT", "/api/config", string(b), true, host); w.Code != 200 {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	if w := do(h, "POST", "/api/update/check", "", false, host); w.Code != 403 {
+		t.Fatal("check without CSRF header")
+	}
+	if w := do(h, "POST", "/api/update/check", "", true, host); !strings.Contains(w.Body.String(), `"available":true`) {
+		t.Fatalf("check: %s", w.Body)
+	}
+	if w := do(h, "GET", "/api/status", "", false, host); !strings.Contains(w.Body.String(), `"latest":"v9.9.9"`) {
+		t.Fatalf("status: %s", w.Body)
+	}
+}
