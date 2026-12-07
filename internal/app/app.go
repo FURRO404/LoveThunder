@@ -130,10 +130,15 @@ func (a *App) mockMode() bool {
 }
 
 func (a *App) applyClient() {
+	var c lovense.Client = a.real
 	if a.mockMode() {
-		a.Engine.SetClient(a.mock)
-	} else {
-		a.Engine.SetClient(a.real)
+		c = a.mock
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	err := a.Engine.SwapClient(ctx, c) // stops the old link first
+	cancel()
+	if err != nil {
+		a.Logf("error", "stop on the old toy link failed: %v", err)
 	}
 	select {
 	case a.refresh <- struct{}{}:

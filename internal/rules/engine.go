@@ -48,8 +48,31 @@ func NewEngine(c lovense.Client, rs []Rule, s Settings) *Engine {
 		cooldown: map[string]time.Time{}, lastCont: map[string]string{}}
 }
 
-// SetClient swaps the toy link (mock vs real).
+// SetClient swaps the toy link (mock vs real) without stopping the old one.
 func (e *Engine) SetClient(c lovense.Client) { e.mu.Lock(); e.client = c; e.mu.Unlock() }
+
+// SwapClient stops the old toy link, then switches to c, so a toy left running on the
+// old link is not stranded. It does nothing when c is already the link.
+func (e *Engine) SwapClient(ctx context.Context, c lovense.Client) error {
+	e.mu.Lock()
+	old := e.client
+	if old == c {
+		e.mu.Unlock()
+		return nil
+	}
+	e.beginStop()
+	e.mu.Unlock()
+	e.sendMu.Lock()
+	defer e.sendMu.Unlock()
+	var err error
+	if old != nil {
+		err = old.Send(ctx, lovense.StopCommand())
+	}
+	e.mu.Lock()
+	e.client = c
+	e.mu.Unlock()
+	return err
+}
 
 // Client returns the toy link.
 func (e *Engine) Client() lovense.Client { e.mu.Lock(); defer e.mu.Unlock(); return e.client }

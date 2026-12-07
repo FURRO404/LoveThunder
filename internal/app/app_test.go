@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"lovethunder/internal/config"
@@ -352,4 +354,49 @@ func TestRunStopsLastAndLatches(t *testing.T) {
 	if o := a.Simulate(wt.Event{Type: "death"}); o.Sent {
 		t.Fatal("a command was sent after the final Stop")
 	}
+}
+
+// switching to dry-run must stop the real toy first, not the mock
+func TestDryRunSwitchStopsRealToy(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	toy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = append(got, string(b))
+		mu.Unlock()
+		w.Write([]byte(`{"code":200,"type":"OK"}`))
+	}))
+	defer toy.Close()
+	host, port, _ := net.SplitHostPort(strings.TrimPrefix(toy.URL, "http://"))
+	a, _ := newTest(t)
+	a.ForceMock = false
+	c := a.Config()
+	c.Lovense = config.Lovense{Host: host, Port: mustAtoi(t, port), HTTPS: false, Mock: false}
+	if err := a.SetConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	got = nil
+	mu.Unlock()
+	c.Lovense.Mock = true
+	if err := a.SetConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 1 || !strings.Contains(got[0], "Stop") {
+		t.Fatalf("real toy got %q, want one Stop", got)
+	}
+	if a.Engine.Client() != lovense.Client(a.mock) {
+		t.Fatal("not switched to the mock")
+	}
+}
+
+func mustAtoi(t *testing.T, s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
