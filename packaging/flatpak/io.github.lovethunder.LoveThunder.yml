@@ -29,7 +29,8 @@ modules:
         GOPATH: /run/build/lovethunder/.gopath
         GOTOOLCHAIN: local
     build-commands:
-      - go build -mod=vendor -ldflags "-s -w -X lovethunder/internal/app.Version=0.1.0" -o lovethunder ./cmd/lovethunder
+      # version from the git tag (the source dir keeps .git), "dev" without one
+      - go build -mod=vendor -ldflags "-s -w -X lovethunder/internal/app.Version=$(sh scripts/version.sh)" -o lovethunder ./cmd/lovethunder
       - install -Dm755 lovethunder /app/bin/lovethunder
       - install -Dm644 packaging/linux/io.github.lovethunder.LoveThunder.desktop /app/share/applications/io.github.lovethunder.LoveThunder.desktop
       - install -Dm644 packaging/linux/io.github.lovethunder.LoveThunder.svg /app/share/icons/hicolor/scalable/apps/io.github.lovethunder.LoveThunder.svg

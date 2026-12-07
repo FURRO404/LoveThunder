@@ -2,7 +2,7 @@
 # Cross-build release binaries into dist/. Needs only Go (modules are vendored, no cgo).
 set -eu
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}"
+VERSION="$(sh scripts/version.sh)"
 LD="-s -w -X lovethunder/internal/app.Version=$VERSION"
 mkdir -p dist
 export CGO_ENABLED=0
