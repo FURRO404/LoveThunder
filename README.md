@@ -46,12 +46,19 @@ to a real one when you are ready.
 
 | flag | meaning |
 |---|---|
-| `-open` | open the panel in the browser (if already running, just opens the panel) |
+| `-open` | open the panel in the browser at start |
 | `-port N` | panel port (default 8112, also in the config) |
 | `-bind ADDR` | panel listen address (default `127.0.0.1`; other values expose the panel, see Safety) |
 | `-mock` | force dry-run, never talk to a real toy |
 | `-no-tray` | no tray icon, run headless (stop with Ctrl+C / SIGTERM, or the panel) |
 | `-config PATH` | config file (default: see [Files](#files)) |
+
+### One copy only
+
+Only one Love Thunder runs per user. Starting it again (menu, desktop icon, autostart) does not
+start a second copy: it opens the running copy's panel in the browser and exits. This uses an
+OS file lock in the state folder (`flock` on Linux, `LockFileEx` on Windows), which the OS drops
+if the app crashes, so there is never a stale lock to delete.
 
 ### Files
 

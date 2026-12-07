@@ -20,9 +20,13 @@ import (
 
 	"lovethunder/internal/app"
 	"lovethunder/internal/config"
+	"lovethunder/internal/instance"
 	"lovethunder/internal/paths"
 	"lovethunder/internal/tray"
 )
+
+// handoffWait is how long a second launch waits for the first one's panel to come up.
+const handoffWait = 5 * time.Second
 
 // trayWait is how long to wait for a tray host that is still starting (login autostart).
 const trayWait = 5 * time.Second
@@ -33,7 +37,7 @@ func main() {
 	port := flag.Int("port", 0, "panel port (overrides config, default 8112)")
 	bind := flag.String("bind", "", "panel listen address (overrides config, default 127.0.0.1; anything else exposes the panel to your network)")
 	mock := flag.Bool("mock", false, "dry-run: never talk to a real toy")
-	open := flag.Bool("open", false, "open the panel in the browser at start")
+	open := flag.Bool("open", false, "open the panel in the browser at start (a second launch always opens it)")
 	noTray := flag.Bool("no-tray", false, "no tray icon: run headless (the panel and signals still work)")
 	version := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
@@ -48,6 +52,20 @@ func main() {
 	if err := dirs.Ensure(); err != nil {
 		log.Fatalf("cannot create %s: %v", dirs.State, err)
 	}
+	// one copy per user: a second launch opens the running panel and exits
+	lock, err := instance.Acquire(dirs.LockFile())
+	if errors.Is(err, instance.ErrRunning) {
+		if err := instance.Handoff(dirs.InstanceFile(), handoffWait, openBrowser); err != nil {
+			log.Fatalf("Love Thunder is already running, but: %v", err)
+		}
+		log.Print("Love Thunder is already running: opened its panel")
+		return
+	}
+	if err != nil {
+		log.Fatalf("single-instance lock %s: %v", dirs.LockFile(), err)
+	}
+	defer lock.Release()
+
 	var migrated string
 	if *cfgPath == "" {
 		*cfgPath = dirs.ConfigFile()
@@ -77,12 +95,16 @@ func main() {
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		if *open && alreadyRunning(url) {
-			openBrowser(url) // second launch from the menu: show the running instance
+		if instance.Probe(url) { // an older build without the lock
+			openBrowser(url)
 			return
 		}
-		log.Fatalf("panel port %d is busy (is Love Thunder already running?): %v", p, err)
+		log.Fatalf("panel port %d is busy (used by another program? change panelPort or use -port): %v", p, err)
 	}
+	if err := instance.WriteInfo(dirs.InstanceFile(), instance.Info{PID: os.Getpid(), URL: url}); err != nil {
+		log.Printf("could not write %s: %v", dirs.InstanceFile(), err)
+	}
+	defer os.Remove(dirs.InstanceFile())
 	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 64 << 10}
 
@@ -158,16 +180,6 @@ func trayStatus(a *app.App) tray.Status {
 		Toys:        len(lov.Toys),
 		Stopped:     a.Engine.Stopped(),
 	}
-}
-
-func alreadyRunning(url string) bool {
-	c := http.Client{Timeout: time.Second}
-	resp, err := c.Get(url + "api/status")
-	if err != nil {
-		return false
-	}
-	resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
 }
 
 func openBrowser(url string) {

@@ -65,7 +65,26 @@ func freePort(t *testing.T) int {
 
 type rig struct {
 	bin, cfg, busAddr string
+	dir               string // fake XDG dirs and a fake xdg-open live here
 	toy               *fakeToy
+}
+
+// env keeps the app out of the real user dirs and records browser opens.
+func (r *rig) env() []string {
+	return append(os.Environ(), "DBUS_SESSION_BUS_ADDRESS="+r.busAddr,
+		"XDG_CONFIG_HOME="+filepath.Join(r.dir, "config"), "XDG_STATE_HOME="+filepath.Join(r.dir, "state"),
+		"PATH="+filepath.Join(r.dir, "fakebin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// opened waits a little for the fake xdg-open (started, not waited for) to write.
+func (r *rig) opened() string {
+	for i := 0; i < 30; i++ {
+		if b, _ := os.ReadFile(filepath.Join(r.dir, "opened")); len(b) > 0 {
+			return strings.TrimSpace(string(b))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return ""
 }
 
 func setup(t *testing.T) *rig {
@@ -80,7 +99,12 @@ func setup(t *testing.T) *rig {
 		t.Skip("go not in PATH")
 	}
 	dir := t.TempDir()
-	r := &rig{bin: filepath.Join(dir, "lovethunder"), cfg: filepath.Join(dir, "config.json"), toy: &fakeToy{}}
+	r := &rig{bin: filepath.Join(dir, "lovethunder"), cfg: filepath.Join(dir, "config.json"), dir: dir, toy: &fakeToy{}}
+	os.MkdirAll(filepath.Join(dir, "fakebin"), 0o755)
+	fake := "#!/bin/sh\necho \"$1\" >> '" + filepath.Join(dir, "opened") + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "fakebin", "xdg-open"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if out, err := exec.Command(goBin, "build", "-o", r.bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
@@ -113,7 +137,7 @@ func (r *rig) start(t *testing.T, args ...string) (*exec.Cmd, chan error, *strin
 	r.toy.cmds = nil
 	r.toy.mu.Unlock()
 	cmd := exec.Command(r.bin, append([]string{"-config", r.cfg}, args...)...)
-	cmd.Env = append(os.Environ(), "DBUS_SESSION_BUS_ADDRESS="+r.busAddr)
+	cmd.Env = r.env()
 	var logs strings.Builder
 	cmd.Stdout, cmd.Stderr = &logs, &logs
 	if err := cmd.Start(); err != nil {
@@ -207,5 +231,53 @@ func TestHeadlessFallback(t *testing.T) {
 		if got := strings.Contains(logs.String(), "running headless"); got != (args == nil) {
 			t.Errorf("%v: headless fallback logged = %v\n%s", args, got, logs.String())
 		}
+	}
+}
+
+func TestSecondLaunchOpensPanel(t *testing.T) {
+	r := setup(t)
+	first, exited, _ := r.start(t, "-no-tray")
+	info := filepath.Join(r.dir, "state", "LoveThunder", "instance.json")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(info); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("first copy did not publish instance.json")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	second := exec.Command(r.bin, "-config", r.cfg, "-no-tray")
+	second.Env = r.env()
+	done := make(chan error, 1)
+	var out strings.Builder
+	second.Stdout, second.Stderr = &out, &out
+	if err := second.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { done <- second.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("second launch: %v\n%s", err, out.String())
+		}
+	case <-time.After(10 * time.Second):
+		second.Process.Kill()
+		t.Fatal("second launch kept running")
+	}
+	if got := r.opened(); !strings.HasPrefix(got, "http://127.0.0.1:") {
+		t.Fatalf("second launch opened %q\n%s", got, out.String())
+	}
+	select {
+	case err := <-exited:
+		t.Fatalf("first copy died: %v", err)
+	default:
+	}
+	first.Process.Signal(syscall.SIGTERM)
+	r.waitStop(t, exited)
+	if _, err := os.Stat(info); !os.IsNotExist(err) {
+		t.Error("instance.json left behind after exit")
 	}
 }
