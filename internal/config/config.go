@@ -83,19 +83,38 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return Default(), err
 	}
-	if c.PanelPort == 0 {
-		c.PanelPort = 8112
+	c.normalize()
+	return c, nil
+}
+
+// normalize fixes missing or out-of-range values from a hand-edited file.
+func (c *Config) normalize() {
+	d := Default()
+	badPort := func(p int) bool { return p <= 0 || p > 65535 }
+	if badPort(c.PanelPort) {
+		c.PanelPort = d.PanelPort
 	}
 	if c.PanelBind == "" {
 		c.PanelBind = DefaultBind
 	}
-	if c.WT.Port == 0 {
-		c.WT.Port = 8111
+	if badPort(c.WT.Port) {
+		c.WT.Port = d.WT.Port
 	}
-	if c.Lovense.Port == 0 {
-		c.Lovense.Port = 30010
+	if badPort(c.Lovense.Port) {
+		c.Lovense.Port = d.Lovense.Port
 	}
-	return c, nil
+	c.Settings = c.Settings.Clamp()
+}
+
+// Validate checks a config from the panel; unlike Load it refuses bad values.
+func (c Config) Validate() error {
+	if c.WT.Port <= 0 || c.WT.Port > 65535 || c.Lovense.Port <= 0 || c.Lovense.Port > 65535 {
+		return errors.New("ports must be 1..65535")
+	}
+	if c.PanelPort < 0 || c.PanelPort > 65535 {
+		return errors.New("panel port must be 1..65535")
+	}
+	return c.Settings.Validate()
 }
 
 // Save writes the file atomically, readable by the owner only.

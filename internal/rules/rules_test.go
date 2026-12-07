@@ -348,3 +348,12 @@ func (c *ctxClient) Send(ctx context.Context, cmd lovense.Command) error {
 		return nil
 	}
 }
+
+func TestBuildNeverUnlimited(t *testing.T) {
+	r := Rule{ID: "k", Event: "kill", Action: Action{Type: "function", Function: "Vibrate", Strength: 1, DurationSec: 1e6}}
+	s := open()
+	s.MaxDurationSec = 0
+	if c, _ := Build(r, wt.Event{Type: "kill"}, s); c.TimeSec > MaxDurationLimit {
+		t.Fatalf("timeSec %v with maxDurationSec 0", c.TimeSec)
+	}
+}

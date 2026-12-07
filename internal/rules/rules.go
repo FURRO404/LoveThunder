@@ -66,6 +66,48 @@ func DefaultSettings() Settings {
 	return Settings{Enabled: true, Intensity: 0.7, Cap: 0.6, MaxDurationSec: 12, MinIntervalMs: 1000}
 }
 
+// MaxDurationLimit is the longest any one command may run, whatever the settings say.
+const MaxDurationLimit = 60.0
+
+// Validate checks the settings and returns a readable error.
+func (s Settings) Validate() error {
+	ok01 := func(x float64) bool { return x >= 0 && x <= 1 } // false for NaN
+	if !ok01(s.Cap) || !ok01(s.Intensity) {
+		return fmt.Errorf("cap and intensity must be 0..1")
+	}
+	if !(s.MaxDurationSec >= 1 && s.MaxDurationSec <= MaxDurationLimit) {
+		return fmt.Errorf("max duration must be 1..%g s", MaxDurationLimit)
+	}
+	if s.MinIntervalMs < 0 || s.MinIntervalMs > 60000 {
+		return fmt.Errorf("min interval must be 0..60000 ms")
+	}
+	return nil
+}
+
+// Clamp pulls out-of-range settings back into range. A missing or bad max duration
+// becomes the default, never unlimited.
+func (s Settings) Clamp() Settings {
+	d := DefaultSettings()
+	fix01 := func(x, def float64) float64 {
+		if math.IsNaN(x) {
+			return def
+		}
+		return clamp01(x)
+	}
+	s.Cap = fix01(s.Cap, d.Cap)
+	s.Intensity = fix01(s.Intensity, d.Intensity)
+	switch {
+	case math.IsNaN(s.MaxDurationSec) || s.MaxDurationSec <= 0:
+		s.MaxDurationSec = d.MaxDurationSec
+	case s.MaxDurationSec < 1:
+		s.MaxDurationSec = 1
+	case s.MaxDurationSec > MaxDurationLimit:
+		s.MaxDurationSec = MaxDurationLimit
+	}
+	s.MinIntervalMs = min(max(s.MinIntervalMs, 0), 60000)
+	return s
+}
+
 // Validate checks a rule and returns a readable error.
 func (r Rule) Validate() error {
 	if strings.TrimSpace(r.ID) == "" {
@@ -156,8 +198,12 @@ func Build(r Rule, e wt.Event, s Settings) (lovense.Command, float64) {
 	f := a.Scale.factor(e)
 	limit := func(x float64) float64 { return math.Min(clamp01(x*f*clamp01(s.Intensity)), clamp01(s.Cap)) }
 	dur := a.DurationSec
-	if s.MaxDurationSec > 0 && dur > s.MaxDurationSec {
-		dur = s.MaxDurationSec
+	maxDur := s.MaxDurationSec
+	if !(maxDur > 0 && maxDur <= MaxDurationLimit) {
+		maxDur = MaxDurationLimit // never unlimited
+	}
+	if !(dur <= maxDur) { // also catches NaN
+		dur = maxDur
 	}
 	if dur < 1 {
 		dur = 1 // the API wants timeSec >= 1; 0 would mean forever

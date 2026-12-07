@@ -66,3 +66,27 @@ func TestIsLoopback(t *testing.T) {
 		t.Fatal("default bind must be loopback")
 	}
 }
+
+func TestLoadClampsSettings(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(p, []byte(`{"wt":{"port":99999},"settings":{"enabled":true,"cap":5,"intensity":-1,"maxDurationSec":0,"minIntervalMs":-5}}`), 0o600)
+	c, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := c.Settings
+	if s.Cap != 1 || s.Intensity != 0 || s.MaxDurationSec != 12 || s.MinIntervalMs != 0 || c.WT.Port != 8111 {
+		t.Fatalf("not clamped: %+v port %d", s, c.WT.Port)
+	}
+	os.WriteFile(p, []byte(`{"settings":{"maxDurationSec":3600}}`), 0o600)
+	if c, _ := Load(p); c.Settings.MaxDurationSec != 60 {
+		t.Fatalf("max duration %v, want 60", c.Settings.MaxDurationSec)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("clamped config must validate: %v", err)
+	}
+	c.Settings.MaxDurationSec = 0
+	if c.Validate() == nil {
+		t.Fatal("max duration 0 must be refused")
+	}
+}

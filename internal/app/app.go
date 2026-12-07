@@ -158,16 +158,10 @@ func (a *App) Config() config.Config {
 
 // SetConfig validates, applies and saves a new config.
 func (a *App) SetConfig(c config.Config) error {
-	if c.WT.Port <= 0 || c.WT.Port > 65535 || c.Lovense.Port <= 0 || c.Lovense.Port > 65535 {
-		return fmt.Errorf("ports must be 1..65535")
+	if err := c.Validate(); err != nil {
+		return err
 	}
 	s := c.Settings
-	if s.Cap < 0 || s.Cap > 1 || s.Intensity < 0 || s.Intensity > 1 {
-		return fmt.Errorf("cap and intensity must be 0..1")
-	}
-	if s.MaxDurationSec <= 0 || s.MaxDurationSec > 60 {
-		return fmt.Errorf("max duration must be 1..60 s")
-	}
 	if c.UpdateRepo != "" && !update.ValidRepo(c.UpdateRepo) {
 		return fmt.Errorf("update repository must look like owner/repo")
 	}
