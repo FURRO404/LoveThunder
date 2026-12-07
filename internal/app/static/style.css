@@ -95,3 +95,9 @@ textarea#json-text { width: 100%; height: 60vh; font-family: ui-monospace, Conso
 .row > label.switch { flex: none; margin-bottom: 16px; }
 .row > label:first-child { flex: 2; }
 .row input[type=number] { width: 100%; }
+
+.foot { max-width: 1400px; margin: 0 auto; padding: 0 20px 28px; color: var(--muted); font-size: 12px; }
+.foot p { margin: 4px 0; }
+.foot a { color: var(--accent2); }
+ul.notice { padding-left: 18px; margin: 0 0 14px; max-width: 620px; }
+ul.notice li { margin: 0 0 8px; }

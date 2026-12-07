@@ -110,6 +110,12 @@
   </section>
 </main>
 
+<footer class="foot">
+  <p><strong>Unofficial fan project.</strong> Not affiliated with or endorsed by Gaijin Entertainment (War Thunder)
+    or Lovense. Adults (18+) only. Use at your own risk: keep the cap low and STOP (Esc) in reach.
+    MIT License, no warranty.</p>
+</footer>
+
 <dialog id="editor">
   <form method="dialog" id="ed-form">
     <h2 id="ed-title">Edit rule</h2>
@@ -167,6 +173,30 @@
     <div class="dlg-actions"><span class="spacer"></span>
       <button value="cancel" class="ghost">Cancel</button>
       <button type="button" id="json-save" class="primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog id="notice">
+  <form method="dialog" id="notice-form">
+    <h2>Before you start</h2>
+    <ul class="notice">
+      <li><strong>Unofficial.</strong> Love Thunder is a fan project. It is not affiliated with, endorsed by or supported by
+        Gaijin Entertainment (War Thunder) or Lovense (Hytto). All trademarks belong to their owners.</li>
+      <li><strong>Adults only.</strong> You must be 18 or older (and of legal age where you live).</li>
+      <li><strong>Your own risk.</strong> The software comes with no warranty (MIT License). Game events can fire often and
+        without warning. Start with a low <em>intensity</em> and <em>cap</em>; every command has a time limit, and
+        STOP (or Esc) halts all toys.</li>
+      <li><strong>Lovense terms.</strong> Love Thunder only uses the local Lovense API of your own Lovense Remote or Connect
+        app (no account, no developer token, no cloud). Using Lovense products and apps is subject to Lovense's own terms;
+        the Lovense developer agreement also requires 18+ users. See the README for links.</li>
+      <li><strong>Game rules.</strong> It only reads the game's own localhost:8111 web map, like a browser does. It does
+        not touch the game files or memory.</li>
+    </ul>
+    <label class="switch"><input type="checkbox" id="notice-adult"><span>I am 18 or older</span></label>
+    <label class="switch"><input type="checkbox" id="notice-accept"><span>I understand and accept the above</span></label>
+    <p id="notice-error" class="error"></p>
+    <div class="dlg-actions"><span class="spacer"></span>
+      <button type="button" id="notice-ok" class="primary" disabled>Continue</button></div>
   </form>
 </dialog>
 

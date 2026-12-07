@@ -6,6 +6,12 @@ A web panel on `http://127.0.0.1:8112/` shows the links, the rules, a live log a
 
 One Go binary, no cgo, web panel built in, tray icon. Runs on Linux (plain or Flatpak) and Windows.
 
+> **Disclaimer.** Love Thunder is an unofficial fan project. It is **not affiliated with or
+> endorsed by Gaijin Entertainment** (War Thunder) **or Lovense** (Hytto). **Adults (18+) only.**
+> Use it at your own risk; it comes with no warranty (MIT License). Keep the intensity and the
+> strength cap low and STOP in reach. On first start the panel shows this notice and asks you to
+> confirm you are 18 or older. See [Lovense terms](#lovense-terms) before you use it.
+
 ## How it works
 
 ```
@@ -118,6 +124,25 @@ The panel also has **Simulate** (push any event through the rules) and **Test** 
   the log anyway. The config file and its folder are owner-only (`0600` / `0700`); a config that
   others can read is tightened on start.
 
+## Lovense terms
+
+Our reading of the Lovense developer pages (December 2026, not legal advice; check them yourself,
+they can change):
+
+- [Standard API docs](https://developer.lovense.com/docs/standard-solutions/standard-api.html):
+  the **local** API that Love Thunder uses (Lovense Remote on PC, or Game Mode on a phone on your
+  LAN) needs **no developer token** and no account. Each request carries an `X-platform` header
+  with the app name; Lovense Remote shows it ("Love Thunder"). Developer tokens and callback URLs
+  are only for the **server** API (QR code pairing through Lovense's cloud), which Love Thunder does
+  not use. If you build a server-API fork: a developer token comes from the Lovense developer
+  dashboard and must stay on your server, never in client code.
+- [Lovense Developer Agreement](https://www.lovense.com/app-develop-api): end users must be
+  **18+**; no "Lovense" in app names and no implied endorsement; no repackaging or reselling the
+  API; no sharing Lovense service data with other device makers or ad networks; the user must
+  always be able to stop the device; tip-activated features and paid live content need Lovense's
+  prior written approval or a separate license; the API is provided "as is".
+- Using Lovense apps and toys is also subject to Lovense's own terms of use.
+
 ## Default rules
 
 | rule | event | action |
@@ -223,6 +248,11 @@ the Flatpak need no network. After changing `go.mod`, run `go mod vendor`; CI ch
 - Assists: no confirmed assist line in the 8111 feed. The rule only fires if one shows up.
 - Eject / bail out is a guess: the vehicle disappears and no death line comes within 2.5 s.
 - No Lovense rate limit is documented; Love Thunder sends at most one continuous update per second.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and, for
+security problems, [SECURITY.md](SECURITY.md) (private reporting, please).
 
 ## License
 

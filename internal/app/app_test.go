@@ -209,3 +209,20 @@ func TestAutostartAPI(t *testing.T) {
 		t.Fatalf("set: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestNotice(t *testing.T) {
+	a, h := newTest(t)
+	host := "127.0.0.1:8112"
+	if a.NoticeAccepted() || !strings.Contains(do(h, "GET", "/api/status", "", false, host).Body.String(), `"notice":false`) {
+		t.Fatal("notice accepted on a fresh start")
+	}
+	if w := do(h, "POST", "/api/notice", `{"accept":true}`, true, host); w.Code != 400 || a.NoticeAccepted() {
+		t.Fatal("accepted without the 18+ box")
+	}
+	if w := do(h, "POST", "/api/notice", `{"adult":true,"accept":true}`, true, host); w.Code != 200 || !a.NoticeAccepted() {
+		t.Fatalf("accept: %d %s", w.Code, w.Body)
+	}
+	if w := do(h, "GET", "/", "", false, host); !strings.Contains(w.Body.String(), "Not affiliated with or endorsed by Gaijin Entertainment") {
+		t.Fatal("panel footer has no disclaimer")
+	}
+}

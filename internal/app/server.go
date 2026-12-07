@@ -40,6 +40,7 @@ func (a *App) Handler() http.Handler {
 			"nickname":   a.nickname(),
 			"configPath": a.Path,
 			"forceMock":  a.ForceMock,
+			"notice":     a.NoticeAccepted(),
 		})
 	})
 	mux.HandleFunc("GET /api/meta", func(w http.ResponseWriter, r *http.Request) {
@@ -100,6 +101,24 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/toys/refresh", func(w http.ResponseWriter, r *http.Request) {
 		a.RefreshToys()
 		writeJSON(w, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("POST /api/notice", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Adult  bool `json:"adult"`
+			Accept bool `json:"accept"`
+		}
+		if !readJSON(w, r, &b) {
+			return
+		}
+		if !b.Adult || !b.Accept {
+			httpErr(w, http.StatusBadRequest, fmt.Errorf("you must be 18 or older and accept the notice"))
+			return
+		}
+		if err := a.AcceptNotice(); err != nil {
+			httpErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, map[string]any{"notice": true})
 	})
 	mux.HandleFunc("GET /api/autostart", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.AutostartState()) })
 	mux.HandleFunc("PUT /api/autostart", func(w http.ResponseWriter, r *http.Request) {

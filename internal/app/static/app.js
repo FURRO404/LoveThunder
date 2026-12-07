@@ -295,6 +295,16 @@ $("as-enabled").addEventListener("change", async () => {
   catch (e) { await loadAutostart(); $("as-detail").textContent += "  |  Not changed: " + e.message; }
 });
 
+// ---------- first-run notice ----------
+function noticeUI() { $("notice-ok").disabled = !($("notice-adult").checked && $("notice-accept").checked); }
+$("notice-adult").addEventListener("change", noticeUI);
+$("notice-accept").addEventListener("change", noticeUI);
+$("notice").addEventListener("cancel", (e) => e.preventDefault()); // Esc must not skip it
+$("notice-ok").addEventListener("click", async () => {
+  try { await api("POST", "/api/notice", { adult: true, accept: true }); $("notice").close(); }
+  catch (e) { $("notice-error").textContent = e.message; }
+});
+
 // ---------- boot ----------
 (async function boot() {
   meta = await api("GET", "/api/meta");
@@ -302,6 +312,8 @@ $("as-enabled").addEventListener("change", async () => {
   for (const f of meta.functions) $("e-function").append(el("option", { value: f }, `${f} (0-${meta.ranges[f]})`));
   for (const p of meta.presets) $("e-preset").append(el("option", {}, p));
   loadAutostart();
+  const st = await api("GET", "/api/status");
+  if (!st.notice) $("notice").showModal();
   cfg = await api("GET", "/api/config");
   fillSettings(); renderRules();
   await loadLog(); stream();

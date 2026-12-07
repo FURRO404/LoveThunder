@@ -13,8 +13,18 @@ import (
 	"lovethunder/internal/lovense"
 	"lovethunder/internal/redact"
 	"lovethunder/internal/rules"
+	"lovethunder/internal/state"
 	"lovethunder/internal/wt"
 )
+
+// NoticeVersion is the current first-run notice. Raise it when the text changes in a way
+// users must see again.
+const NoticeVersion = 1
+
+// Disclaimer is the short notice for logs and the CLI.
+const Disclaimer = "Love Thunder is an unofficial fan project. It is not affiliated with or endorsed by " +
+	"Gaijin Entertainment (War Thunder) or Lovense. Adults (18+) only. Use at your own risk; keep the " +
+	"intensity cap low and the STOP button (Esc) in reach."
 
 // Version is set at build time with -ldflags "-X lovethunder/internal/app.Version=..."
 var Version = "dev"
@@ -42,6 +52,7 @@ type LovenseStatus struct {
 type App struct {
 	Path      string
 	ForceMock bool
+	State     *state.Store
 	Autostart autostart.Manager // nil when this system has no autostart support
 	asMu      sync.Mutex        // one autostart change at a time (the portal may show a dialog)
 
@@ -63,7 +74,7 @@ type App struct {
 func New(path string, forceMock bool) (*App, error) {
 	cfg, err := config.Load(path)
 	a := &App{Path: path, ForceMock: forceMock, cfg: cfg, subs: map[chan LogEntry]struct{}{},
-		mock: &lovense.Mock{}, refresh: make(chan struct{}, 1)}
+		mock: &lovense.Mock{}, refresh: make(chan struct{}, 1), State: &state.Store{}}
 	a.real = lovense.NewHTTP(a.lovenseURL)
 	a.Engine = rules.NewEngine(a.mock, nil, cfg.Settings)
 	if rerr := a.Engine.SetRules(cfg.Rules); rerr != nil {
@@ -397,4 +408,13 @@ func (a *App) SetAutostart(on bool) error {
 	}
 	a.Logf("info", "start at login turned %s (%s)", state, a.Autostart.Method())
 	return nil
+}
+
+// NoticeAccepted reports whether the user accepted the current first-run notice.
+func (a *App) NoticeAccepted() bool { return a.State.Get().NoticeAccepted >= NoticeVersion }
+
+// AcceptNotice records that the user read and accepted the notice.
+func (a *App) AcceptNotice() error {
+	a.Logf("info", "first-run notice accepted")
+	return a.State.Update(func(d *state.Data) { d.NoticeAccepted = NoticeVersion })
 }

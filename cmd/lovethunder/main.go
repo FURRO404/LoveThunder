@@ -23,6 +23,7 @@ import (
 	"lovethunder/internal/config"
 	"lovethunder/internal/instance"
 	"lovethunder/internal/paths"
+	"lovethunder/internal/state"
 	"lovethunder/internal/tray"
 )
 
@@ -79,6 +80,15 @@ func main() {
 	a, err := app.New(*cfgPath, *mock)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if st, err := state.Open(dirs.StateFile()); err != nil {
+		log.Printf("state file %s unreadable, starting fresh: %v", dirs.StateFile(), err)
+		a.State = &state.Store{Path: dirs.StateFile()}
+	} else {
+		a.State = st
+	}
+	if !a.NoticeAccepted() {
+		log.Print(app.Disclaimer)
 	}
 	if m, err := autostart.New(dirs.State); err == nil {
 		a.Autostart = m
