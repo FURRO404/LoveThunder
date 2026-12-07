@@ -218,7 +218,7 @@ func (t *Tracker) line(msg string, now time.Time) []Event {
 			return []Event{e}
 		}
 	case VerbAchieved:
-		if me(p.Actor) || startsWithName(msg, nick) {
+		if me(p.Actor) {
 			return []Event{ev(EvAchievement)}
 		}
 	case VerbAssist:
@@ -332,21 +332,4 @@ func (t *Tracker) touch(evs []Event, now time.Time) {
 			return
 		}
 	}
-}
-
-// startsWithName reports whether a line starts with the nickname, after an optional
-// squad tag. Some award phrases start with the award name, so the name/award split
-// is not always clear.
-func startsWithName(msg, nick string) bool {
-	nick = stripTag(nick)
-	if nick == "" {
-		return false
-	}
-	f := strings.Fields(cleanLine(msg))
-	for i := 0; i < len(f) && i < 2; i++ {
-		if strings.EqualFold(f[i], nick) {
-			return true
-		}
-	}
-	return false
 }

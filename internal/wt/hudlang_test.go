@@ -181,3 +181,35 @@ func TestPlayerNamesOtherLanguages(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// In an award line the actor is the unit before the phrase. A "%s" at the start of
+// the phrase is the other player, so the own name there is not an own award.
+func TestAwardActorIsLeadingUnit(t *testing.T) {
+	for _, c := range []struct {
+		lang, msg string
+		want      string
+	}{
+		{"Turkish", "Enemy Me adlı oyuncunun galibiyet serisini bozdu", ""},
+		{"Japanese", "Enemy Me の 連勝を止めました", ""},
+		{"Turkish", "Me Enemy adlı oyuncunun galibiyet serisini bozdu", "achievement"},
+		{"Turkish", "=TAG= Me Enemy adlı oyuncunun galibiyet serisini bozdu", "achievement"},
+		{"Hungarian", "=TAG= Me Mentő kitüntetést kapott.", "achievement"},
+		{"Hungarian", "Enemy Me kitüntetést kapott.", ""},
+	} {
+		tr := NewTracker(nick("Me"))
+		now := time.Now()
+		startBattle(t, tr, now)
+		tr.Hud(HudMsg{}, now)
+		var got []string
+		for _, e := range tr.Hud(HudMsg{Damage: []HudLine{{ID: 1, Msg: c.msg}}}, now) {
+			got = append(got, e.Type)
+		}
+		if strings.Join(got, ",") != c.want {
+			t.Errorf("%s %q: got %v, want %q", c.lang, c.msg, got, c.want)
+		}
+	}
+	l, ok := ParseLine("=TAG= Enemy Me adlı oyuncunun galibiyet serisini bozdu")
+	if !ok || l.Actor != "Enemy" || l.Victim != "Me" {
+		t.Errorf("got %+v", l)
+	}
+}

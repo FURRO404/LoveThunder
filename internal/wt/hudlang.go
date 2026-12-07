@@ -9,7 +9,8 @@ import (
 
 // The kill feed is built by the game as "<who> <phrase> <whom>" (two-party phrases),
 // "<whom> <phrase>" (crash, exit, air defense) and "<who> <phrase>" (another player's
-// award, the phrase may hold a "%s" for the award name). The phrases come from the
+// award). In an award line the actor is always the unit before the phrase; a "%s" in the
+// phrase is the award name or the other player, never the actor. The phrases come from the
 // game's lang tables, see hudlang_gen.go and scripts/genlang.py.
 
 type phraseKind uint8
@@ -36,6 +37,25 @@ type hudTemplate struct {
 
 var hudTemplates = buildTemplates(hudPhrases)
 
+// tagDecorators are the start and end characters a squad tag is wrapped in
+// (clanTagDecorators, battalionTagDecorators and regaliaTagDecorators in the game's
+// warpoints.blk). Nicknames hold only letters, digits and "_", so a word wrapped in
+// one of these pairs is a tag.
+var tagDecorators = []string{"**", "--", "..", "==", "[]", "^^", "┺┻", "┼┽", "┾┿", "╀╀",
+	"╁╂", "╃╄", "╅╅", "╆╇", "╈╉", "╊╋", "╌╌", "╍╎", "╏╏", "═║", "╒╓", "╔╕", "╖╖",
+	"╗╘", "╙╚", "╛╛", "╜╜", "╝╝"}
+
+// unitName matches the name part of a unit: an optional squad tag, an optional
+// platform icon (⋆ PC, ⋇ console, ⋊ PSN) and the nickname, joined by no-break spaces.
+var unitName = func() string {
+	var alt []string
+	for _, d := range tagDecorators {
+		r := []rune(d)
+		alt = append(alt, regexp.QuoteMeta(string(r[0]))+`\S*`+regexp.QuoteMeta(string(r[1])))
+	}
+	return `(?:(?:` + strings.Join(alt, "|") + `)\s+)?(?:[⋆⋇⋊]\s+)?\S+`
+}()
+
 func buildTemplates(ps []hudPhrase) []hudTemplate {
 	out := make([]hudTemplate, 0, len(ps))
 	for _, p := range ps {
@@ -44,6 +64,14 @@ func buildTemplates(ps []hudPhrase) []hudTemplate {
 		switch p.kind {
 		case phrasePair:
 			re = `^(.+?)\s+` + body + `\s+(.+)$`
+		case phraseAchieve:
+			if strings.HasPrefix(p.text, "%s") {
+				// the line starts with the actor, then the "%s" text: the actor is one
+				// unit (tag, platform icon, name), the rest belongs to the phrase
+				re = `^(` + unitName + `)\s+` + body + `$`
+				break
+			}
+			fallthrough
 		default:
 			re = `^(.+?)\s+` + body + `$`
 		}
