@@ -327,3 +327,39 @@ func TestDetectedPerBattle(t *testing.T) {
 		t.Fatalf("tie with the last battle: %q", got)
 	}
 }
+
+// CJK lines may come with or without a space between the names and the phrase.
+func TestCJKSpacing(t *testing.T) {
+	cases := []struct {
+		msg                           string
+		verb                          Verb
+		actor, actorVeh, victim, vVeh string
+	}{
+		{"玩家 (J-2) 击落了 敌人 (F-86F)", VerbShotDown, "玩家", "J-2", "敌人", "F-86F"},
+		{"玩家 (J-2)击落了敌人 (F-86F)", VerbShotDown, "玩家", "J-2", "敌人", "F-86F"},
+		{"玩家 (J-2)已坠毁。", VerbCrashed, "", "", "玩家", "J-2"},
+		{"プレイヤー (A6M2)は墜落しました", VerbCrashed, "", "", "プレイヤー", "A6M2"},
+		{"プレイヤー (Chi-Nu)によって撃破されました敵 (M4A2)", VerbDestroyed, "プレイヤー", "Chi-Nu", "敵", "M4A2"},
+		{"플레이어 (K2) 격파 ↓ 적 (T-90A)", VerbDestroyed, "플레이어", "K2", "적", "T-90A"},
+		{"플레이어 (K2)격파↓적 (T-90A)", VerbDestroyed, "플레이어", "K2", "적", "T-90A"},
+		{"플레이어 (K2) 이(가) 파괴되었습니다", VerbWrecked, "", "", "플레이어", "K2"},
+		{"플레이어 (K2)이(가) 파괴되었습니다", VerbWrecked, "", "", "플레이어", "K2"},
+		{"플레이어이(가) 연착륙에 성공했습니다.", VerbAchieved, "플레이어", "", "", ""},
+		{"플레이어(이)가 선취점 달성!", VerbAchieved, "플레이어", "", "", ""},
+		{"玩家获得嘉奖“救援者”", VerbAchieved, "玩家", "", "救援者", ""},
+		{"玩家 终结了敌人的连胜", VerbAchieved, "玩家", "", "敌人", ""},
+		{"玩家 终结了 敌人 的连胜", VerbAchieved, "玩家", "", "敌人", ""},
+		{"Enemy Meの連勝を止めました", VerbAchieved, "Enemy", "", "Me", ""},
+	}
+	for _, c := range cases {
+		l, ok := ParseLine(c.msg)
+		if !ok || l.Verb != c.verb || l.Actor != c.actor || l.ActorVeh != c.actorVeh || l.VictimVeh != c.vVeh ||
+			(c.victim != "" || c.verb != VerbAchieved) && l.Victim != c.victim {
+			t.Errorf("%q: got %+v %v", c.msg, l, ok)
+		}
+	}
+	// a phrase shared with English still needs its spaces
+	if l, ok := ParseLine("A (T-34)critically damagedB (Tiger H1)"); ok && l.Verb == VerbCritical {
+		t.Errorf("unspaced English phrase parsed: %+v", l)
+	}
+}

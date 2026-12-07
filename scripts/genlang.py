@@ -158,12 +158,19 @@ def norm(s):
     return re.sub(r"[\s​]+", "", s).lower()
 
 
-def flags(text):
-    """Go phrase flags: flagGlued when the phrase starts with punctuation, so the
-    space between the name and the phrase may be missing (Turkish ', "%s" ...')."""
+# Languages written without spaces between words.
+CJK = {"Chinese", "Japanese", "Korean", "TChinese", "HChinese"}
+
+
+def flags(text, langs):
+    """Go phrase flags. flagGlued: the phrase starts with punctuation, so the space
+    between the name and the phrase may be missing (Turkish ', "%s" ...'). flagCJK:
+    only CJK languages use the phrase, so every space in and around it may be missing."""
     f = []
     if not text.startswith("%s") and unicodedata.category(text[0]).startswith("P"):
         f.append("flagGlued")
+    if langs and all(l in CJK for l in langs):
+        f.append("flagCJK")
     return " | ".join(f) or "0"
 
 
@@ -257,7 +264,7 @@ def main():
     w.append("// hudPhrases are the kill feed phrases per game language (bit i = HudLanguages[i]).")
     w.append("var hudPhrases = []hudPhrase{")
     for (verb, kind, text), mask in items:
-        w.append(f"\t{{{verb}, phrase{kind.capitalize()}, 0x{mask:06x}, {flags(text)}, {go_str(text)}}},")
+        w.append(f"\t{{{verb}, phrase{kind.capitalize()}, 0x{mask:06x}, {flags(text, [n for i, n in enumerate(names) if mask >> i & 1])}, {go_str(text)}}},")
     w.append("}")
     w.append("")
     with open(args.out, "w", encoding="utf-8") as f:

@@ -27,6 +27,7 @@ type phraseFlag uint8
 
 const (
 	flagGlued phraseFlag = 1 << iota // starts with punctuation: the space before it may be missing
+	flagCJK                          // only CJK languages: every space in and around it may be missing
 )
 
 type hudPhrase struct {
@@ -68,20 +69,24 @@ var unitName = func() string {
 func buildTemplates(ps []hudPhrase) []hudTemplate {
 	out := make([]hudTemplate, 0, len(ps))
 	for _, p := range ps {
-		body, lit := phrasePattern(p.text)
-		lead := `\s+`
+		space := `\s+`
+		if p.flags&flagCJK != 0 {
+			space = `\s*`
+		}
+		body, lit := phrasePattern(p.text, space)
+		lead := space
 		if p.flags&flagGlued != 0 {
 			lead = `\s*`
 		}
 		var re string
 		switch p.kind {
 		case phrasePair:
-			re = `^(.+?)` + lead + body + `\s+(.+)$`
+			re = `^(.+?)` + lead + body + space + `(.+)$`
 		case phraseAchieve:
 			if strings.HasPrefix(p.text, "%s") {
 				// the line starts with the actor, then the "%s" text: the actor is one
 				// unit (tag, platform icon, name), the rest belongs to the phrase
-				re = `^(` + unitName + `)\s+` + body + `$`
+				re = `^(` + unitName + `)` + lead + body + `$`
 				break
 			}
 			fallthrough
@@ -94,11 +99,11 @@ func buildTemplates(ps []hudPhrase) []hudTemplate {
 	return out
 }
 
-// phrasePattern turns a lang phrase into a regexp body. Spaces match any run of white
-// space. Tabs and zero-width spaces are line break hints in the lang files (Japanese,
+// phrasePattern turns a lang phrase into a regexp body. Spaces match space, a run of
+// white space (CJK: also none). Tabs and zero-width spaces are line break hints in the lang files (Japanese,
 // Chinese): they may or may not reach the text, so they match nothing as well. "%s" is
 // a placeholder. A final full stop is optional. lit is the longest fixed piece.
-func phrasePattern(text string) (body, lit string) {
+func phrasePattern(text, space string) (body, lit string) {
 	if t, ok := strings.CutSuffix(text, "."); ok {
 		text = t
 	} else if t, ok := strings.CutSuffix(text, "。"); ok {
@@ -119,7 +124,7 @@ func phrasePattern(text string) (body, lit string) {
 			for i+n < len(text) && text[i+n] == ' ' {
 				n++
 			}
-			b.WriteString(`\s+`)
+			b.WriteString(space)
 		case r == '\t' || r == '​':
 			flush()
 			b.WriteString(`[\s\x{200B}]*`)
