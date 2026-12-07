@@ -20,7 +20,8 @@ type Status struct {
 	Error     string    `json:"error,omitempty"`
 	LastOK    time.Time `json:"lastOk"`
 	HudLines  int       `json:"hudLines"`  // new HUD lines seen
-	HudParsed int       `json:"hudParsed"` // of those, lines the (English) parser understood
+	HudParsed int       `json:"hudParsed"` // of those, lines the parser understood
+	HudLang   string    `json:"hudLang"`   // game language the parsed lines matched, "" if none yet
 }
 
 // Response is the last answer to one 8111 path, kept for diagnostics.
@@ -158,7 +159,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 	p.fails = 0
 	seen, parsed := t.HudCounts()
 	p.status = Status{Connected: true, InBattle: t.InBattle(), Army: t.Army(), Streak: t.Streak(), LastOK: now,
-		HudLines: seen, HudParsed: parsed}
+		HudLines: seen, HudParsed: parsed, HudLang: t.HudLanguage()}
 	p.mu.Unlock()
 	for _, e := range evs {
 		if p.Out != nil {
@@ -175,7 +176,7 @@ func (p *Poller) fail(err error) {
 	gone := p.fails == limit
 	if p.fails >= limit || !p.status.Connected {
 		p.status = Status{Connected: false, Error: err.Error(), LastOK: p.status.LastOK,
-			HudLines: p.status.HudLines, HudParsed: p.status.HudParsed}
+			HudLines: p.status.HudLines, HudParsed: p.status.HudParsed, HudLang: p.status.HudLang}
 	} else {
 		p.status.Error = err.Error() // a hiccup: keep the battle state
 	}

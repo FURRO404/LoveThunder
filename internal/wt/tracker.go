@@ -9,6 +9,7 @@ import (
 // Tracker turns successive 8111 snapshots into events. It holds no I/O so it is easy to test.
 type Tracker struct {
 	Nick       func() string
+	Lang       func() string // kill feed language, "" = detect from all languages
 	IdleAfter  time.Duration // in battle with no event for this long -> EvIdle, repeating
 	LeaveGrace time.Duration // wait this long for a death line before calling it left_vehicle
 
@@ -16,6 +17,7 @@ type Tracker struct {
 	baselined        bool
 	hudLines         int // new HUD lines seen since the start
 	hudParsed        int // of those, lines the parser understood
+	parser           HudParser
 
 	inBattle    bool
 	generation  int64
@@ -30,6 +32,7 @@ type Tracker struct {
 	lastIdle    time.Time
 	lowFuel     bool
 	dead        bool // died in this vehicle: its disappearance is not a left_vehicle
+	exited      bool // a "left the vehicle" line already gave the left_vehicle event
 	ended       bool // the mission has a result: the vehicle goes away with the battle
 }
 
@@ -49,9 +52,9 @@ func (t *Tracker) Streak() int { return t.streak }
 
 // Reset forgets everything (game closed).
 func (t *Tracker) Reset() {
-	nick, idle, grace := t.Nick, t.IdleAfter, t.LeaveGrace
-	seen, parsed := t.hudLines, t.hudParsed // kept for the diagnostics hint
-	*t = Tracker{Nick: nick, IdleAfter: idle, LeaveGrace: grace, hudLines: seen, hudParsed: parsed}
+	nick, lang, idle, grace := t.Nick, t.Lang, t.IdleAfter, t.LeaveGrace
+	seen, parsed, parser := t.hudLines, t.hudParsed, t.parser // kept for the diagnostics hint
+	*t = Tracker{Nick: nick, Lang: lang, IdleAfter: idle, LeaveGrace: grace, hudLines: seen, hudParsed: parsed, parser: parser}
 }
 
 func (t *Tracker) nick() string {
@@ -61,13 +64,20 @@ func (t *Tracker) nick() string {
 	return t.Nick()
 }
 
+func (t *Tracker) lang() string {
+	if t.Lang == nil {
+		return ""
+	}
+	return t.Lang()
+}
+
 // MapInfo feeds /map_info.json. A false->true valid edge starts a battle.
 func (t *Tracker) MapInfo(m MapInfo, now time.Time) []Event {
 	var out []Event
 	if m.Valid && !t.inBattle {
 		t.inBattle = true
 		t.streak = 0
-		t.dead, t.ended = false, false
+		t.dead, t.ended, t.exited = false, false, false
 		t.lastAct = now
 		// ids may restart per battle: read from 0 again, without firing old lines
 		t.LastEvt, t.LastDmg, t.baselined = 0, 0, false
@@ -135,12 +145,18 @@ func (t *Tracker) Hud(h HudMsg, now time.Time) []Event {
 }
 
 // HudCounts returns how many new HUD lines were seen and how many of them parsed.
-// Many lines with none parsed usually means the game is not in English.
+// Many lines with none parsed usually means a wrong language setting or a game update.
 func (t *Tracker) HudCounts() (seen, parsed int) { return t.hudLines, t.hudParsed }
+
+// HudLanguage returns the game language the kill feed lines matched, "" if none yet.
+func (t *Tracker) HudLanguage() string { return t.parser.Detected() }
 
 func (t *Tracker) line(msg string, now time.Time) []Event {
 	t.hudLines++
-	p, ok := ParseLine(msg)
+	p, ok := t.parser.Parse(msg, t.lang())
+	if !ok {
+		p, ok = parseAssist(msg)
+	}
 	if !ok {
 		return nil
 	}
@@ -164,9 +180,16 @@ func (t *Tracker) line(msg string, now time.Time) []Event {
 			e.Value = float64(t.streak)
 			return []Event{e}
 		}
-	case VerbCrashed, VerbWrecked:
+	case VerbCrashed, VerbWrecked, VerbAirDefense:
 		if me(p.Victim) {
 			return t.death(ev(EvDeath))
+		}
+	case VerbLeft:
+		if me(p.Victim) && !t.dead && !t.exited {
+			t.exited = true
+			t.leftAt = time.Time{}
+			t.streak = 0
+			return []Event{ev(EvLeftVehicle)}
 		}
 	case VerbSetAfire:
 		if me(p.Victim) {
@@ -195,7 +218,7 @@ func (t *Tracker) line(msg string, now time.Time) []Event {
 			return []Event{e}
 		}
 	case VerbAchieved:
-		if me(p.Actor) {
+		if me(p.Actor) || startsWithName(msg, nick) {
 			return []Event{ev(EvAchievement)}
 		}
 	case VerbAssist:
@@ -223,7 +246,7 @@ func (t *Tracker) Indicators(ind Indicators, now time.Time) []Event {
 	var out []Event
 	valid := ind.Valid()
 	if valid && !t.vehValid {
-		t.dead = false // a new vehicle
+		t.dead, t.exited = false, false // a new vehicle
 	}
 	if valid {
 		if a := ind.Army(); a != "" {
@@ -243,7 +266,7 @@ func (t *Tracker) Indicators(ind Indicators, now time.Time) []Event {
 		}
 		t.leftAt = time.Time{}
 	}
-	if !valid && t.vehValid && t.inBattle && !t.dead && !t.ended {
+	if !valid && t.vehValid && t.inBattle && !t.dead && !t.ended && !t.exited {
 		t.leftAt = now
 	}
 	if !valid {
@@ -309,4 +332,21 @@ func (t *Tracker) touch(evs []Event, now time.Time) {
 			return
 		}
 	}
+}
+
+// startsWithName reports whether a line starts with the nickname, after an optional
+// squad tag. Some award phrases start with the award name, so the name/award split
+// is not always clear.
+func startsWithName(msg, nick string) bool {
+	nick = stripTag(nick)
+	if nick == "" {
+		return false
+	}
+	f := strings.Fields(cleanLine(msg))
+	for i := 0; i < len(f) && i < 2; i++ {
+		if strings.EqualFold(f[i], nick) {
+			return true
+		}
+	}
+	return false
 }

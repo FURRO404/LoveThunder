@@ -62,63 +62,48 @@ func ParseIndicators(b []byte) (Indicators, error) {
 	return m, err
 }
 
-// Verb is what a damage line says happened.
+// Verb is what a damage line says happened. The values are the English phrases.
 type Verb string
 
 const (
-	VerbShotDown  Verb = "shot down"
-	VerbDestroyed Verb = "destroyed"
-	VerbSetAfire  Verb = "set afire"
-	VerbCritical  Verb = "critically damaged"
-	VerbSevere    Verb = "severely damaged"
-	VerbCrashed   Verb = "has crashed"
-	VerbWrecked   Verb = "has been wrecked"
-	VerbAchieved  Verb = "has achieved"
-	VerbAssist    Verb = "assist"
+	VerbShotDown   Verb = "shot down"
+	VerbDestroyed  Verb = "destroyed"
+	VerbSetAfire   Verb = "set afire"
+	VerbCritical   Verb = "critically damaged"
+	VerbSevere     Verb = "severely damaged"
+	VerbCrashed    Verb = "has crashed"
+	VerbWrecked    Verb = "has been wrecked"
+	VerbLeft       Verb = "left the vehicle"
+	VerbAirDefense Verb = "shot down by air defense"
+	VerbAchieved   Verb = "has achieved"
+	VerbAssist     Verb = "assist"
 )
-
-// two-party verbs, longest first so "critically damaged" wins over shorter text
-var pairVerbs = []Verb{VerbCritical, VerbSevere, VerbShotDown, VerbDestroyed, VerbSetAfire}
 
 // Line is a parsed HUD damage line.
 type Line struct {
 	Verb      Verb
 	Actor     string // player name of the one who did it (squad tag removed)
 	ActorVeh  string
-	Victim    string
+	Victim    string // for VerbAchieved: the award
 	VictimVeh string
+
+	units []string // the unit texts as they appear in the line (tag, name, vehicle)
 }
 
-// ParseLine splits a HUD line like "=TAG= Name (Tiger) destroyed Other (T-34)".
-// ok is false for lines we do not understand.
+// ParseLine splits a HUD line like "=TAG= Name (Tiger) destroyed Other (T-34)" in any
+// game language. ok is false for lines we do not understand.
 func ParseLine(msg string) (Line, bool) {
-	msg = strings.TrimSpace(msg)
-	for _, v := range pairVerbs {
-		sep := " " + string(v) + " "
-		i := strings.Index(msg, sep)
-		if i < 0 {
-			continue
-		}
-		a, av := splitUnit(msg[:i])
-		b, bv := splitUnit(msg[i+len(sep):])
-		if a == "" && av == "" {
-			continue
-		}
-		return Line{Verb: v, Actor: a, ActorVeh: av, Victim: b, VictimVeh: bv}, true
+	l, _, ok := match(msg, ^uint32(0))
+	if ok {
+		return l, true
 	}
-	for _, v := range []Verb{VerbCrashed, VerbWrecked} {
-		sep := " " + string(v)
-		if i := strings.Index(msg, sep); i > 0 {
-			a, av := splitUnit(msg[:i])
-			return Line{Verb: v, Victim: a, VictimVeh: av}, true
-		}
-	}
-	if i := strings.Index(msg, " "+string(VerbAchieved)+" "); i > 0 {
-		a, _ := splitUnit(msg[:i])
-		return Line{Verb: VerbAchieved, Actor: a, Victim: strings.Trim(msg[i+len(VerbAchieved)+2:], " \"")}, true
-	}
+	return parseAssist(msg)
+}
+
+// parseAssist is a best-effort English guess: the kill feed phrases have no assist line.
+func parseAssist(msg string) (Line, bool) {
 	if strings.Contains(strings.ToLower(msg), "assist") {
-		return Line{Verb: VerbAssist, Actor: msg}, true
+		return Line{Verb: VerbAssist, Actor: strings.TrimSpace(msg)}, true
 	}
 	return Line{}, false
 }
@@ -158,28 +143,15 @@ func SameName(parsed, nick string) bool {
 }
 
 // PlayerNames returns the player names a HUD line mentions, each with and without its
-// squad tag, so a report can hide them. AI units (vehicle only) and achievement names
-// are not names.
+// squad tag, so a report can hide them. AI units (vehicle only) and award names are
+// not names.
 func PlayerNames(msg string) []string {
-	msg = strings.TrimSpace(msg)
-	var units []string
-	for _, v := range pairVerbs {
-		sep := " " + string(v) + " "
-		if i := strings.Index(msg, sep); i >= 0 {
-			units = append(units, msg[:i], msg[i+len(sep):])
-			break
-		}
-	}
-	if units == nil {
-		for _, v := range []Verb{VerbCrashed, VerbWrecked, VerbAchieved} {
-			if i := strings.Index(msg, " "+string(v)); i > 0 {
-				units = append(units, msg[:i])
-				break
-			}
-		}
+	l, _, ok := match(msg, ^uint32(0))
+	if !ok {
+		return nil
 	}
 	var out []string
-	for _, u := range units {
+	for _, u := range l.units {
 		u = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(u), "."))
 		if i := strings.Index(u, " ("); i >= 0 {
 			u = u[:i]
