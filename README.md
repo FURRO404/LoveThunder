@@ -4,7 +4,7 @@ A small background app that turns War Thunder events into Lovense toy actions.
 Get a kill, the toy pulses. Catch fire, it buzzes louder and louder. Die, a hard burst, then quiet.
 A web panel on `http://127.0.0.1:8112/` shows the links, the rules, a live log and a big STOP button.
 
-One Go binary, no dependencies, web panel built in. Runs on Linux (plain or Flatpak) and Windows.
+One Go binary, no cgo, web panel built in, tray icon. Runs on Linux (plain or Flatpak) and Windows.
 
 ## How it works
 
@@ -36,6 +36,9 @@ War Thunder  --GET 127.0.0.1:8111-->  Love Thunder  --POST /command-->  Lovense 
 4. In the panel, type your **in-game nickname** (needed to tell your kills from everyone else's),
    pick the Lovense connection, press **Save connection settings**, then press **Test** on a rule.
 
+It runs in the background with a **tray icon** and no window. Left-click the icon (or right-click >
+**Open panel**) to open the panel; right-click > **Quit** sends `Stop` to the toy and exits.
+
 It starts in **dry-run mode** (no toy, commands only show in the log). Switch the connection
 to a real one when you are ready.
 
@@ -46,7 +49,24 @@ to a real one when you are ready.
 | `-open` | open the panel in the browser (if already running, just opens the panel) |
 | `-port N` | panel port (default 8112, also in the config) |
 | `-mock` | force dry-run, never talk to a real toy |
+| `-no-tray` | no tray icon, run headless (stop with Ctrl+C / SIGTERM, or the panel) |
 | `-config PATH` | config file (default `~/.config/LoveThunder/config.json`, Windows `%AppData%\LoveThunder\config.json`) |
+
+### Tray icon
+
+The right-click menu has **Open panel**, two grey status lines (War Thunder connected or not,
+toy connected / dry-run / not reachable, plus a STOPPED line while STOP is latched) and **Quit**.
+The hover text shows the same status.
+
+- **Windows:** notification area icon. `LoveThunder.exe` is built with `-H=windowsgui`, so it has
+  no console window. `LoveThunder-console.exe` is the same app with a console for logs.
+- **Linux:** StatusNotifierItem over DBus (KDE, XFCE, Cinnamon, most panels; GNOME needs the
+  AppIndicator extension). No terminal and no GTK needed. Left-click opens the panel where the
+  desktop supports it; the menu always works.
+- **No tray host?** If there is no DBus session bus, or no `org.kde.StatusNotifierWatcher` shows up
+  within 5 s, it logs `no tray icon, running headless` and keeps running without the icon.
+  Use `-no-tray` to skip the tray on purpose (servers, systemd).
+- **Flatpak:** the manifest grants `--talk-name=org.kde.StatusNotifierWatcher` for the icon.
 
 ### Try it without the game
 
@@ -65,7 +85,7 @@ The panel also has **Simulate** (push any event through the rules) and **Test** 
 - Per-rule cooldowns, a rate limit for continuous rules (G-load), and priorities: a running
   high-priority action (death) blocks lower ones.
 - Lovense presets ignore the strength cap, so they are blocked unless you allow them.
-- On exit (Ctrl+C, SIGTERM, logout) it sends `Stop`.
+- On exit (tray **Quit**, Ctrl+C, SIGTERM, logout) it sends `Stop`.
 - The panel listens on `127.0.0.1` only, checks the `Host` header (no DNS rebinding), and every
   write needs an `X-Love-Thunder` header (no cross-site requests from web pages).
 
@@ -143,11 +163,15 @@ server, and the local API covers a PC or a phone on the same network.
 ## Build and package
 
 ```sh
-go test ./...                 # unit tests (fixtures in internal/wt/testdata)
+go test ./...                 # unit tests (fixtures in internal/wt/testdata); the tray tests
+                              # start a private dbus-daemon and skip if it is not installed
 ./scripts/build.sh            # dist/: linux amd64/arm64, LoveThunder.exe (no console), console exe
 flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.lovethunder.LoveThunder.yml
 iscc packaging\windows\LoveThunder.iss   # Windows installer (Inno Setup), after build.sh
 ```
+
+Dependencies (`fyne.io/systray`, `godbus/dbus`, `x/sys`) are vendored in `vendor/`, so builds and
+the Flatpak need no network. After changing `go.mod`, run `go mod vendor`; CI checks it.
 
 `.github/workflows/build.yml` runs the tests, builds the binaries, the Windows installer and a Flatpak bundle.
 
