@@ -18,13 +18,18 @@ import (
 
 	"lovethunder/internal/app"
 	"lovethunder/internal/config"
+	"lovethunder/internal/tray"
 )
+
+// trayWait is how long to wait for a tray host that is still starting (login autostart).
+const trayWait = 5 * time.Second
 
 func main() {
 	cfgPath := flag.String("config", config.DefaultPath(), "config file")
 	port := flag.Int("port", 0, "panel port (overrides config, default 8112)")
 	mock := flag.Bool("mock", false, "dry-run: never talk to a real toy")
 	open := flag.Bool("open", false, "open the panel in the browser at start")
+	noTray := flag.Bool("no-tray", false, "no tray icon: run headless (the panel and signals still work)")
 	version := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if *version {
@@ -54,6 +59,8 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, quit := context.WithCancel(ctx) // tray "Quit"
+	defer quit()
 	done := make(chan struct{})
 	go func() { a.Run(ctx); close(done) }()
 	go func() {
@@ -67,12 +74,39 @@ func main() {
 		openBrowser(url)
 	}
 
+	if !*noTray {
+		if err := tray.Available(trayWait); err != nil {
+			log.Printf("no tray icon, running headless: %v", err)
+			a.Logf("info", "no tray icon (%v), running headless", err)
+		} else {
+			// Stop the tray only after Run has sent Stop to the toys.
+			go func() { <-ctx.Done(); <-done; tray.Stop() }()
+			tray.Run(tray.Options{
+				Status: func() tray.Status { return trayStatus(a) },
+				Open:   func() { openBrowser(url) },
+				Quit:   quit,
+			})
+		}
+	}
+
 	<-ctx.Done()
 	log.Print("stopping toys and exiting")
 	<-done // Run sends Stop on exit
 	sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	srv.Shutdown(sctx)
+}
+
+func trayStatus(a *app.App) tray.Status {
+	wt, lov := a.Poller.Status(), a.Lovense()
+	return tray.Status{
+		WTConnected: wt.Connected,
+		InBattle:    wt.InBattle,
+		ToyMock:     lov.Mode == "mock",
+		ToyOK:       lov.OK,
+		Toys:        len(lov.Toys),
+		Stopped:     a.Engine.Stopped(),
+	}
 }
 
 func alreadyRunning(url string) bool {
