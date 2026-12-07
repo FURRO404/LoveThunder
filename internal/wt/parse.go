@@ -93,7 +93,7 @@ type Line struct {
 // ParseLine splits a HUD line like "=TAG= Name (Tiger) destroyed Other (T-34)" in any
 // game language. ok is false for lines we do not understand.
 func ParseLine(msg string) (Line, bool) {
-	l, _, ok := match(msg, ^uint32(0))
+	l, _, ok := match(msg, ^uint32(0), 0)
 	if ok {
 		return l, true
 	}
@@ -146,7 +146,7 @@ func SameName(parsed, nick string) bool {
 // squad tag, so a report can hide them. AI units (vehicle only) and award names are
 // not names.
 func PlayerNames(msg string) []string {
-	l, _, ok := match(msg, ^uint32(0))
+	l, _, ok := match(msg, ^uint32(0), 0)
 	if !ok {
 		return nil
 	}

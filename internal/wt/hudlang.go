@@ -131,51 +131,110 @@ func cleanLine(msg string) string {
 }
 
 // match parses a HUD line with the phrases of the languages in mask. It also returns
-// the languages of the phrase that matched.
-func match(msg string, mask uint32) (Line, uint32, bool) {
+// the languages of the phrase that matched. Phrases of the prefer languages are tried
+// first. A player name may hold a phrase word of another language, so a match whose
+// units do not have the "Name (Vehicle)" shape is only taken when no other fits.
+func match(msg string, mask, prefer uint32) (Line, uint32, bool) {
 	msg = cleanLine(msg)
-	for i := range hudTemplates {
-		t := &hudTemplates[i]
-		if t.langs&mask == 0 || !strings.Contains(msg, t.lit) {
-			continue
-		}
-		m := t.re.FindStringSubmatch(msg)
-		if m == nil {
-			continue
-		}
-		switch t.kind {
-		case phrasePair:
-			a, av := splitUnit(m[1])
-			b, bv := splitUnit(m[2])
-			if a == "" && av == "" {
+	var fb Line
+	var fbLangs uint32
+	for pass := 0; pass < 2; pass++ {
+		for i := range hudTemplates {
+			t := &hudTemplates[i]
+			if t.langs&mask == 0 || (t.langs&prefer != 0) != (pass == 0) || !strings.Contains(msg, t.lit) {
 				continue
 			}
-			return Line{Verb: t.verb, Actor: a, ActorVeh: av, Victim: b, VictimVeh: bv, units: []string{m[1], m[2]}}, t.langs, true
-		case phraseSolo:
-			v, vv := splitUnit(m[1])
-			return Line{Verb: t.verb, Victim: v, VictimVeh: vv, units: []string{m[1]}}, t.langs, true
-		case phraseAchieve:
-			a, _ := splitUnit(m[1])
-			what := strings.TrimSpace(msg[len(m[1]):])
-			if len(m) > 2 {
-				what = m[2]
+			l, ok := t.parse(msg)
+			if !ok {
+				continue
 			}
-			return Line{Verb: t.verb, Actor: a, Victim: strings.Trim(what, " \"«»“”„"), units: []string{m[1]}}, t.langs, true
+			if wellFormed(l.units) {
+				return l, t.langs, true
+			}
+			if fbLangs == 0 {
+				fb, fbLangs = l, t.langs
+			}
 		}
 	}
-	return Line{}, 0, false
+	return fb, fbLangs, fbLangs != 0
+}
+
+func (t *hudTemplate) parse(msg string) (Line, bool) {
+	m := t.re.FindStringSubmatch(msg)
+	if m == nil {
+		return Line{}, false
+	}
+	switch t.kind {
+	case phrasePair:
+		a, av := splitUnit(m[1])
+		b, bv := splitUnit(m[2])
+		if a == "" && av == "" {
+			return Line{}, false
+		}
+		return Line{Verb: t.verb, Actor: a, ActorVeh: av, Victim: b, VictimVeh: bv, units: []string{m[1], m[2]}}, true
+	case phraseSolo:
+		v, vv := splitUnit(m[1])
+		return Line{Verb: t.verb, Victim: v, VictimVeh: vv, units: []string{m[1]}}, true
+	case phraseAchieve:
+		a, _ := splitUnit(m[1])
+		what := strings.TrimSpace(msg[len(m[1]):])
+		if len(m) > 2 {
+			what = m[2]
+		}
+		return Line{Verb: t.verb, Actor: a, Victim: strings.Trim(what, " \"«»“”„"), units: []string{m[1]}}, true
+	}
+	return Line{}, false
+}
+
+// wellFormed reports whether each unit reads "[tag] name", "[tag] name (vehicle)",
+// "(vehicle)" or a bare vehicle name: brackets, if any, close at the end.
+func wellFormed(units []string) bool {
+	for _, u := range units {
+		u = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(u), "."))
+		if u == "" {
+			return false
+		}
+		i := strings.IndexAny(u, "()")
+		if i < 0 {
+			continue
+		}
+		if u[i] != '(' || !strings.HasSuffix(u, ")") {
+			return false
+		}
+		depth := 0
+		for j := i; j < len(u); j++ {
+			switch u[j] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 && j != len(u)-1 {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // LanguageMask returns the phrase set for a language setting: all languages for ""
 // or "auto" or an unknown name, else that language plus English (the lang files fall
 // back to English for some phrases).
 func LanguageMask(lang string) uint32 {
-	for i, l := range HudLanguages {
-		if strings.EqualFold(l, lang) {
-			return 1<<i | 1
-		}
+	if b := langBit(lang); b != 0 {
+		return b | 1
 	}
 	return ^uint32(0)
+}
+
+// langBit returns the mask bit of a language name, 0 for "" or an unknown name.
+func langBit(lang string) uint32 {
+	for i, l := range HudLanguages {
+		if strings.EqualFold(l, lang) {
+			return 1 << i
+		}
+	}
+	return 0
 }
 
 // HudParser parses kill feed lines and counts which languages they matched.
@@ -183,9 +242,14 @@ type HudParser struct {
 	hits []int
 }
 
-// Parse parses msg with the phrases of lang ("" = every language).
+// Parse parses msg with the phrases of lang ("" = every language). The phrases of lang,
+// or else of the detected language, are tried first.
 func (p *HudParser) Parse(msg, lang string) (Line, bool) {
-	l, langs, ok := match(msg, LanguageMask(lang))
+	prefer := langBit(lang)
+	if prefer == 0 {
+		prefer = langBit(p.Detected())
+	}
+	l, langs, ok := match(msg, LanguageMask(lang), prefer)
 	if ok && langs != 0 {
 		if p.hits == nil {
 			p.hits = make([]int, len(HudLanguages))

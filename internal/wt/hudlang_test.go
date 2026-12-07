@@ -225,3 +225,36 @@ func TestPlayerNamesLeadingPlaceholder(t *testing.T) {
 		}
 	}
 }
+
+// A player name can be a phrase word of another language.
+func TestCrossLanguageName(t *testing.T) {
+	msg := "A (Spitfire) shot down abgeschossen (Bf 109)"
+	want := Line{Verb: VerbShotDown, Actor: "A", ActorVeh: "Spitfire", Victim: "abgeschossen", VictimVeh: "Bf 109"}
+	check := func(what string, l Line, ok bool) {
+		t.Helper()
+		if !ok || l.Verb != want.Verb || l.Actor != want.Actor || l.ActorVeh != want.ActorVeh ||
+			l.Victim != want.Victim || l.VictimVeh != want.VictimVeh {
+			t.Errorf("%s: got %+v", what, l)
+		}
+	}
+	l, ok := ParseLine(msg)
+	check("ParseLine", l, ok)
+	var p HudParser
+	l, ok = p.Parse(msg, "")
+	check("auto", l, ok)
+	l, ok = p.Parse(msg, "German")
+	check("German set", l, ok)
+	// the detected language is tried first
+	p = HudParser{}
+	p.Parse("Spieler (Tiger H1) zerstört Feind (T-34)", "")
+	l, ok = p.Parse(msg, "")
+	check("German detected", l, ok)
+	// a German line whose victim is named like the English phrase
+	l, ok = p.Parse("Spieler (Bf 109) abgeschossen shot down (Spitfire)", "")
+	if !ok || l.Verb != VerbShotDown || l.Actor != "Spieler" || l.units[1] != "shot down (Spitfire)" {
+		t.Errorf("German line: got %+v", l)
+	}
+	if !wellFormed([]string{"=TAG= A (T-34 (1942))", "(M48)", "ZSU-23-4V"}) || wellFormed([]string{"A (Spitfire) shot down"}) {
+		t.Error("wellFormed")
+	}
+}
