@@ -285,6 +285,7 @@ func TestDiagnostics(t *testing.T) {
 	c.WT.Nickname = "PlayerOne"
 	c.WT.Port, _ = strconv.Atoi(port)
 	c.Lovense.Host = "192.168.1.50"
+	c.Settings.Toys = []string{"f0e1d2c3b4a5"} // selected but offline
 	b, _ := json.Marshal(c)
 	if w := do(h, "PUT", "/api/config", string(b), true, host); w.Code != 200 {
 		t.Fatal(w.Body)
@@ -295,8 +296,13 @@ func TestDiagnostics(t *testing.T) {
 	a.lov = LovenseStatus{Mode: "local", URL: "https://192-168-1-50.lovense.club:30010", OK: true,
 		Toys: []lovense.Toy{{ID: "c4a1b2c3d4e5", Name: "lush", Connected: true}}}
 	a.mu.Unlock()
-	a.LogLines = func() []string { return []string{"2026/12/06 info: PlayerOne joined from 192.168.1.50"} }
+	a.LogLines = func() []string {
+		return []string{"2026/12/06 info: PlayerOne joined from 192.168.1.50",
+			"2026/12/06 event: kill - Bob_Builder (KV-2) shot down =RIV= Rival99 (IL-2)",
+			`2026/12/06 lovense {"command":"Function","toy":"0a1b2c3d4e5f"} -> HTTP 200`}
+	}
 	a.Simulate(wt.Event{Type: "kill", Target: "ground", Text: "PlayerOne destroyed T-34"})
+	a.Simulate(wt.Event{Type: "death", Text: "=SQD= Enemy_5 (SU-152) destroyed PlayerOne (Tiger H1)"})
 
 	w := do(h, "GET", "/api/diagnostics", "", false, host)
 	var d Diagnostics
@@ -309,12 +315,13 @@ func TestDiagnostics(t *testing.T) {
 		t.Fatal("unredacted text should be complete")
 	}
 	red := do(h, "GET", "/api/diagnostics?format=text", "", false, host).Body.String()
-	for _, bad := range []string{"PlayerOne", "192.168.1.50", "192-168-1-50", "c4a1b2c3d4e5"} {
+	for _, bad := range []string{"PlayerOne", "192.168.1.50", "192-168-1-50", "c4a1b2c3d4e5", "f0e1d2c3b4a5",
+		"0a1b2c3d4e5f", "Enemy_5", "SQD", "Bob_Builder", "Rival99", "RIV"} {
 		if strings.Contains(red, bad) {
 			t.Errorf("redacted report still has %q", bad)
 		}
 	}
-	for _, want := range []string{"War Thunder 8111: reachable", "/map_info.json", "rule engine", "<toy1>", "app log", "panel log", "<nickname> destroyed"} {
+	for _, want := range []string{"War Thunder 8111: reachable", "/map_info.json", "rule engine", "<toy1>", "app log", "panel log", "<nickname> destroyed", "<player> (SU-152) destroyed", "(KV-2) shot down <player> (IL-2)"} {
 		if !strings.Contains(red, want) {
 			t.Errorf("redacted report lacks %q", want)
 		}
@@ -437,5 +444,18 @@ func TestSetConfigConcurrent(t *testing.T) {
 	got, err := config.Load(a.Path)
 	if err != nil || got.Settings.Cap != a.Engine.Settings().Cap {
 		t.Fatalf("disk cap %v, live cap %v (%v)", got.Settings.Cap, a.Engine.Settings().Cap, err)
+	}
+}
+
+func TestRedactPlayersInHudBody(t *testing.T) {
+	body := `/hudmsg: {"damage":[{"id":3,"msg":"=AB= Foe_One (T-34) destroyed Ally2 (Tiger H1)","time":5},{"id":4,"msg":"Me (Tiger H1) shot down Foe_Two (IL-2`
+	got := redactPlayers(body, "Me")
+	for _, bad := range []string{"Foe_One", "=AB=", "Ally2", "Foe_Two"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("still has %q: %s", bad, got)
+		}
+	}
+	if !strings.Contains(got, "Me (Tiger H1)") || !strings.Contains(got, "(T-34) destroyed") {
+		t.Errorf("redacted too much: %s", got)
 	}
 }

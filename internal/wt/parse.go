@@ -156,3 +156,43 @@ func SameName(parsed, nick string) bool {
 	nick = strings.TrimSpace(nick)
 	return nick != "" && strings.EqualFold(stripTag(parsed), stripTag(nick))
 }
+
+// PlayerNames returns the player names a HUD line mentions, each with and without its
+// squad tag, so a report can hide them. AI units (vehicle only) and achievement names
+// are not names.
+func PlayerNames(msg string) []string {
+	msg = strings.TrimSpace(msg)
+	var units []string
+	for _, v := range pairVerbs {
+		sep := " " + string(v) + " "
+		if i := strings.Index(msg, sep); i >= 0 {
+			units = append(units, msg[:i], msg[i+len(sep):])
+			break
+		}
+	}
+	if units == nil {
+		for _, v := range []Verb{VerbCrashed, VerbWrecked, VerbAchieved} {
+			if i := strings.Index(msg, " "+string(v)); i > 0 {
+				units = append(units, msg[:i])
+				break
+			}
+		}
+	}
+	var out []string
+	for _, u := range units {
+		u = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(u), "."))
+		if i := strings.Index(u, " ("); i >= 0 {
+			u = u[:i]
+		} else if strings.HasPrefix(u, "(") {
+			continue
+		}
+		if u = strings.TrimSpace(u); u == "" {
+			continue
+		}
+		out = append(out, u)
+		if n := stripTag(u); n != u {
+			out = append(out, n)
+		}
+	}
+	return out
+}

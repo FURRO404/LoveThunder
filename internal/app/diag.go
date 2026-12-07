@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -125,15 +126,32 @@ func oneLine(s string, n int) string {
 	return s
 }
 
-// Redacted renders the report with tokens, IP addresses, host names, toy ids, the
-// nickname and the home dir hidden, safe to paste in a public issue.
+// Redacted renders the report with tokens, IP addresses, host names, toy ids and names,
+// the nickname, other players' names and the home dir hidden, safe to paste in a public
+// issue.
 func (a *App) Redacted(d Diagnostics) string {
 	s := d.Text()
 	cfg := a.Config()
-	// toy ids are hardware ids
-	for i, t := range d.Lovense.Toys {
-		if t.ID != "" && !strings.HasPrefix(t.ID, "mock-") {
-			s = strings.ReplaceAll(s, t.ID, fmt.Sprintf("<toy%d>", i+1))
+	// toy ids are hardware ids: the listed toys, and the selected ones even when offline
+	var ids []string
+	for _, t := range d.Lovense.Toys {
+		ids = append(ids, t.ID)
+	}
+	ids = append(append(ids, d.Engine.Settings.Toys...), cfg.Settings.Toys...)
+	n := 0
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if id == "" || seen[id] || strings.HasPrefix(id, "mock-") {
+			continue
+		}
+		seen[id] = true
+		n++
+		s = strings.ReplaceAll(s, id, fmt.Sprintf("<toy%d>", n))
+	}
+	s = toyIDRe.ReplaceAllString(s, "<toy>")
+	for _, t := range d.Lovense.Toys {
+		if nn := strings.TrimSpace(t.Nickname); len(nn) >= 2 {
+			s = strings.ReplaceAll(s, nn, "<toyname>")
 		}
 	}
 	for _, h := range []string{cfg.Lovense.Host, cfg.WT.Host} {
@@ -141,6 +159,47 @@ func (a *App) Redacted(d Diagnostics) string {
 			s = strings.ReplaceAll(s, h, "<host>")
 		}
 	}
+	s = redactPlayers(s, cfg.WT.Nickname)
 	home, _ := os.UserHomeDir()
 	return redact.Report(s, redact.Options{Nickname: cfg.WT.Nickname, Home: home})
+}
+
+var (
+	// Lovense toy ids are 12 hex digits
+	toyIDRe = regexp.MustCompile(`(?i)\b[0-9a-f]{12}\b`)
+	// a HUD line inside an 8111 body, or after " - " in a log line
+	hudMsgRe  = regexp.MustCompile(`"msg"\s*:\s*"((?:[^"\\]|\\.)*)`)
+	hudTextRe = regexp.MustCompile(` - (.+?)(?: -> |$)`)
+)
+
+// redactPlayers hides the names of other players found in HUD lines anywhere in s. The
+// own nickname is left for redact.Report.
+func redactPlayers(s, nick string) string {
+	names := map[string]bool{}
+	for _, line := range strings.Split(s, "\n") {
+		var msgs []string
+		for _, m := range hudMsgRe.FindAllStringSubmatch(line, -1) {
+			msgs = append(msgs, m[1])
+		}
+		for _, m := range hudTextRe.FindAllStringSubmatch(line, -1) {
+			msgs = append(msgs, m[1])
+		}
+		for _, m := range msgs {
+			for _, p := range wt.PlayerNames(m) {
+				if len([]rune(p)) >= 3 && !wt.SameName(p, nick) {
+					names[p] = true
+				}
+			}
+		}
+	}
+	list := make([]string, 0, len(names))
+	for p := range names {
+		list = append(list, p)
+	}
+	sort.Slice(list, func(i, j int) bool { return len(list[i]) > len(list[j]) }) // tag+name first
+	for _, p := range list {
+		re := regexp.MustCompile(`(^|[^\p{L}\p{N}_])` + regexp.QuoteMeta(p) + `($|[^\p{L}\p{N}_])`)
+		s = re.ReplaceAllString(s, "${1}<player>${2}")
+	}
+	return s
 }
