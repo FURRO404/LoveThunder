@@ -213,3 +213,15 @@ func TestAwardActorIsLeadingUnit(t *testing.T) {
 		t.Errorf("got %+v", l)
 	}
 }
+
+func TestPlayerNamesLeadingPlaceholder(t *testing.T) {
+	for msg, want := range map[string]string{
+		"=TAG= Enemy 50 győzelem kitüntetést kapott.":             "=TAG= Enemy|Enemy",
+		"[SQ] ⋇ Enemy Me adlı oyuncunun galibiyet serisini bozdu": "[SQ] ⋇ Enemy|Enemy",
+		"Enemy Mentő kitüntetést kapott.":                         "Enemy",
+	} {
+		if got := strings.Join(PlayerNames(msg), "|"); got != want {
+			t.Errorf("%q: got %q, want %q", msg, got, want)
+		}
+	}
+}

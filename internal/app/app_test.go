@@ -496,3 +496,18 @@ func TestQuitEndpoint(t *testing.T) {
 	}
 	<-called
 }
+
+func TestRedactPlayersWholeName(t *testing.T) {
+	body := "/hudmsg: {\"damage\":[{\"id\":5,\"msg\":\"=TAG= Enemy 50 győzelem kitüntetést kapott.\"}," +
+		"{\"id\":6,\"msg\":\"-SQD-\\u00a0Foe_Three\\u00a0(T-34) destroyed Me\\u00a0(Tiger H1)\"}]}\n" +
+		"event - [ZZ] ⋇ Foe_Four (IL-2) shot down Me (Bf 109)\n"
+	got := redactPlayers(body, "Me")
+	for _, bad := range []string{"=TAG=", "Enemy", "-SQD-", "Foe_Three", "[ZZ]", "Foe_Four"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("still has %q: %s", bad, got)
+		}
+	}
+	if !strings.Contains(got, "50 győzelem") || !strings.Contains(got, "Me\\u00a0(Tiger H1)") {
+		t.Errorf("redacted too much: %s", got)
+	}
+}

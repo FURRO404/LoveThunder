@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -208,7 +209,11 @@ func redactPlayers(s, nick string) string {
 	for _, line := range strings.Split(s, "\n") {
 		var msgs []string
 		for _, m := range hudMsgRe.FindAllStringSubmatch(line, -1) {
-			msgs = append(msgs, m[1])
+			msg := m[1]
+			if u, err := strconv.Unquote(`"` + msg + `"`); err == nil {
+				msg = u // \u00a0 between tag, name and vehicle
+			}
+			msgs = append(msgs, msg)
 		}
 		for _, m := range hudTextRe.FindAllStringSubmatch(line, -1) {
 			msgs = append(msgs, m[1])
@@ -227,7 +232,13 @@ func redactPlayers(s, nick string) string {
 	}
 	sort.Slice(list, func(i, j int) bool { return len(list[i]) > len(list[j]) }) // tag+name first
 	for _, p := range list {
-		re := regexp.MustCompile(`(^|[^\p{L}\p{N}_])` + regexp.QuoteMeta(p) + `($|[^\p{L}\p{N}_])`)
+		// the game joins tag, icon and name with a no-break space, raw or JSON-escaped
+		var parts []string
+		for _, f := range strings.Fields(p) {
+			parts = append(parts, regexp.QuoteMeta(f))
+		}
+		name := strings.Join(parts, `(?:\s|\x{00A0}|\\u00[aA]0)+`)
+		re := regexp.MustCompile(`(^|[^\p{L}\p{N}_])` + name + `($|[^\p{L}\p{N}_])`)
 		s = re.ReplaceAllString(s, "${1}<player>${2}")
 	}
 	return s
