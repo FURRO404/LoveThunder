@@ -315,3 +315,57 @@ func TestPollerAgainstFakeServer(t *testing.T) {
 }
 
 func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
+
+// one /map_info.json timeout mid-battle must not restart the battle or drop HUD lines
+func TestPollerHiccupKeepsBattle(t *testing.T) {
+	var mu sync.Mutex
+	failMap := false
+	dmg := `{"events":[],"damage":[]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/map_info.json":
+			if failMap {
+				http.Error(w, "busy", http.StatusServiceUnavailable)
+				return
+			}
+			w.Write(fixture(t, "map_info.json"))
+		case "/hudmsg":
+			w.Write([]byte(dmg))
+		case "/indicators":
+			w.Write(fixture(t, "indicators_tank.json"))
+		case "/mission.json":
+			w.Write(fixture(t, "mission_running.json"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	var got []Event
+	p := NewPoller(func() string { return srv.URL }, nick("PlayerOne"), func(e Event) { got = append(got, e) })
+	ctx := context.Background()
+	set := func(f bool, d string) { mu.Lock(); failMap, dmg = f, d; mu.Unlock() }
+	p.Poll(ctx) // battle start
+	p.Poll(ctx) // hudmsg baseline taken
+	set(true, `{"events":[],"damage":[{"id":1,"msg":"PlayerOne (Tiger H1) destroyed E (T-34)"}]}`)
+	if err := p.Poll(ctx); err == nil {
+		t.Fatal("want a map_info error")
+	}
+	if !p.Status().Connected || !p.Status().InBattle {
+		t.Fatalf("one hiccup dropped the battle: %+v", p.Status())
+	}
+	set(false, `{"events":[],"damage":[{"id":1,"msg":"PlayerOne (Tiger H1) destroyed E (T-34)"}]}`)
+	p.Poll(ctx)
+	if types(got) != "battle_start,kill" {
+		t.Fatalf("events: %s", types(got))
+	}
+	// the game really went away: reset after ResetAfter failures in a row
+	set(true, dmg)
+	for i := 0; i < p.ResetAfter; i++ {
+		p.Poll(ctx)
+	}
+	if p.Status().Connected || p.Tracker.InBattle() {
+		t.Fatalf("still in battle after %d failures: %+v", p.ResetAfter, p.Status())
+	}
+}

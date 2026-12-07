@@ -37,10 +37,14 @@ type Poller struct {
 	Tracker  *Tracker
 	HTTP     *http.Client
 	Debugf   func(format string, args ...any) // verbose log, may be nil
+	// ResetAfter is how many /map_info.json failures in a row mean the game is gone.
+	// One timeout is a hiccup: the battle state is kept until then.
+	ResetAfter int
 
 	mu     sync.Mutex
 	status Status
 	last   map[string]Response
+	fails  int
 }
 
 // Last returns the last answer per path.
@@ -81,6 +85,8 @@ func NewPoller(base func() string, nick func() string, out func(Event)) *Poller 
 		Out:      out,
 		Tracker:  NewTracker(nick),
 		HTTP:     &http.Client{Timeout: 1500 * time.Millisecond},
+
+		ResetAfter: 5,
 	}
 }
 
@@ -147,6 +153,7 @@ func (p *Poller) Poll(ctx context.Context) error {
 	}
 
 	p.mu.Lock()
+	p.fails = 0
 	p.status = Status{Connected: true, InBattle: t.InBattle(), Army: t.Army(), Streak: t.Streak(), LastOK: now}
 	p.mu.Unlock()
 	for _, e := range evs {
@@ -158,11 +165,17 @@ func (p *Poller) Poll(ctx context.Context) error {
 }
 
 func (p *Poller) fail(err error) {
+	limit := max(p.ResetAfter, 1)
 	p.mu.Lock()
-	was := p.status.Connected
-	p.status = Status{Connected: false, Error: err.Error(), LastOK: p.status.LastOK}
+	p.fails++
+	gone := p.fails == limit
+	if p.fails >= limit || !p.status.Connected {
+		p.status = Status{Connected: false, Error: err.Error(), LastOK: p.status.LastOK}
+	} else {
+		p.status.Error = err.Error() // a hiccup: keep the battle state
+	}
 	p.mu.Unlock()
-	if was {
+	if gone {
 		p.Tracker.Reset() // game closed or restarted: start clean on reconnect
 	}
 }
