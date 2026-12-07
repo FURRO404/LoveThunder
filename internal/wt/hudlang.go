@@ -1,6 +1,7 @@
 package wt
 
 import (
+	"math/bits"
 	"regexp"
 	"sort"
 	"strings"
@@ -249,14 +250,20 @@ func langBit(lang string) uint32 {
 	return 0
 }
 
-// HudParser parses kill feed lines and counts which languages they matched.
+// HudParser parses kill feed lines and tells which language they are in.
 type HudParser struct {
-	hits []int
+	hits []int64 // this battle; a phrase of n languages adds hitWeight/n to each
+	lang string  // the language setting of the last Parse
+	prev string  // the language detected in the last battle
 }
+
+// hitWeight divides by every language count up to 21, so the shares stay whole.
+const hitWeight = 232792560
 
 // Parse parses msg with the phrases of lang ("" = every language). The phrases of lang,
 // or else of the detected language, are tried first.
 func (p *HudParser) Parse(msg, lang string) (Line, bool) {
+	p.lang = lang
 	prefer := langBit(lang)
 	if prefer == 0 {
 		prefer = langBit(p.Detected())
@@ -264,25 +271,50 @@ func (p *HudParser) Parse(msg, lang string) (Line, bool) {
 	l, langs, ok := match(msg, LanguageMask(lang), prefer)
 	if ok && langs != 0 {
 		if p.hits == nil {
-			p.hits = make([]int, len(HudLanguages))
+			p.hits = make([]int64, len(HudLanguages))
 		}
+		w := hitWeight / int64(bits.OnesCount32(langs))
 		for i := range p.hits {
 			if langs&(1<<i) != 0 {
-				p.hits[i]++
+				p.hits[i] += w
 			}
 		}
 	}
 	return l, ok
 }
 
-// Detected returns the language most parsed lines matched, "" before the first one.
-// A phrase that several languages share counts for each of them.
+// NewBattle starts a new count. Until a line of the new battle parses, Detected keeps
+// the last result.
+func (p *HudParser) NewBattle() {
+	p.prev = p.Detected()
+	p.hits = nil
+}
+
+// Detected returns the language of this battle's kill feed: the one with the most
+// lines, a line of a phrase that several languages share counting in part for each.
+// A tie goes to the language setting, then to the last battle's language. Before the
+// first line it returns the last battle's language, "" at first.
 func (p *HudParser) Detected() string {
-	best, n := "", 0
+	best, n := -1, int64(0)
 	for i, h := range p.hits {
-		if h > n {
-			best, n = HudLanguages[i], h
+		if h > n || h == n && h > 0 && p.rank(i) > p.rank(best) {
+			best, n = i, h
 		}
 	}
-	return best
+	if best < 0 {
+		return p.prev
+	}
+	return HudLanguages[best]
+}
+
+func (p *HudParser) rank(i int) int {
+	switch {
+	case i < 0:
+		return 0
+	case strings.EqualFold(HudLanguages[i], p.lang):
+		return 2
+	case HudLanguages[i] == p.prev:
+		return 1
+	}
+	return 0
 }

@@ -77,6 +77,7 @@ func (t *Tracker) MapInfo(m MapInfo, now time.Time) []Event {
 	if m.Valid && !t.inBattle {
 		t.inBattle = true
 		t.streak = 0
+		t.parser.NewBattle()
 		t.dead, t.ended, t.exited = false, false, false
 		t.lastAct = now
 		// ids may restart per battle: read from 0 again, without firing old lines

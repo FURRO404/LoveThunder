@@ -280,3 +280,50 @@ func TestGluedPhrase(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestDetectedPerBattle(t *testing.T) {
+	de := "Spieler (Tiger H1) zerstört Feind (T-34)"
+	ru := "Игрок (Т-34) уничтожил Враг (Tiger H1)"
+	shared := "A (T-34) critically damaged B (Tiger H1)" // English, Serbian, Hungarian, Romanian, HChinese
+	tr := NewTracker(nick("Me"))
+	now := time.Now()
+	feed := func(msgs ...string) {
+		tr.Hud(HudMsg{}, now)
+		var ls []HudLine
+		for i, m := range msgs {
+			ls = append(ls, HudLine{ID: int64(i + 1), Msg: m})
+		}
+		tr.Hud(HudMsg{Damage: ls}, now)
+	}
+	startBattle(t, tr, now)
+	feed(de, de, de, de, de)
+	if got := tr.HudLanguage(); got != "German" {
+		t.Fatalf("battle 1: %q", got)
+	}
+	tr.MapInfo(MapInfo{}, now)
+	startBattle(t, tr, now)
+	if got := tr.HudLanguage(); got != "German" {
+		t.Fatalf("before the first line of battle 2: %q", got)
+	}
+	feed(ru)
+	if got := tr.HudLanguage(); got != "Russian" {
+		t.Fatalf("battle 2: %q, the count of battle 1 stuck", got)
+	}
+	// a shared phrase: no English win by table order
+	var p HudParser
+	p.Parse(shared, "")
+	p.Parse("A (T-34) uništio B (Tiger H1)", "")
+	if got := p.Detected(); got != "Serbian" {
+		t.Fatalf("shared + Serbian: %q", got)
+	}
+	p = HudParser{}
+	p.Parse(shared, "Hungarian")
+	if got := p.Detected(); got != "Hungarian" {
+		t.Fatalf("tie with the setting: %q", got)
+	}
+	p = HudParser{prev: "Romanian"}
+	p.Parse(shared, "")
+	if got := p.Detected(); got != "Romanian" {
+		t.Fatalf("tie with the last battle: %q", got)
+	}
+}
