@@ -181,9 +181,18 @@ server, and the local API covers a PC or a phone on the same network.
 
 ## Autostart
 
-- **Windows:** the installer has a "Start when I log in" option (Startup folder shortcut).
-- **Linux, Flatpak:** `cp packaging/linux/lovethunder-autostart.desktop ~/.config/autostart/`
-- **Linux, plain binary:** copy the binary to `~/.local/bin/`, then
+Turn on **Start at login** in the tray menu or in the panel (Autostart card). It starts in the
+background with the tray icon; a later launch just opens the panel (see [One copy only](#one-copy-only)).
+
+- **Windows:** a `LoveThunder` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+  The installer's "Start when I log in" option sets the same value; uninstall removes it.
+- **Linux:** an XDG autostart entry, `~/.config/autostart/io.github.lovethunder.LoveThunder.desktop`,
+  pointing at the running binary.
+- **Flatpak:** asks the Background portal (`org.freedesktop.portal.Background`, through the
+  `org.freedesktop.portal.Desktop` permission the manifest already has). The desktop may ask you
+  to allow it. The sandbox cannot see the host autostart folder, so the panel shows the portal's
+  last answer; if you remove the entry by hand in your desktop settings, toggle it off and on.
+- **systemd (optional, plain binary):** copy the binary to `~/.local/bin/`, then
   ```sh
   cp packaging/linux/lovethunder.service ~/.config/systemd/user/
   systemctl --user daemon-reload && systemctl --user enable --now lovethunder

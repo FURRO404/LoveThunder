@@ -282,13 +282,26 @@ $("sim-go").addEventListener("click", async () => {
   try { await api("POST", "/api/simulate", ev); } catch (e) { alert(e.message); }
 });
 
+// ---------- autostart ----------
+function showAutostart(st) {
+  $("as-enabled").checked = st.enabled; $("as-enabled").disabled = !st.supported;
+  $("as-detail").textContent = st.supported ? "Uses " + st.method + (st.error ? " - " + st.error : "") : "Not supported on this system.";
+}
+async function loadAutostart() { try { showAutostart(await api("GET", "/api/autostart")); } catch (e) { $("as-detail").textContent = e.message; } }
+$("as-enabled").addEventListener("change", async () => {
+  const want = $("as-enabled").checked;
+  $("as-enabled").disabled = true; $("as-detail").textContent = "Saving... (Flatpak may ask you to allow background running)";
+  try { showAutostart(await api("PUT", "/api/autostart", { enabled: want })); }
+  catch (e) { await loadAutostart(); $("as-detail").textContent += "  |  Not changed: " + e.message; }
+});
+
 // ---------- boot ----------
 (async function boot() {
   meta = await api("GET", "/api/meta");
   for (const t of meta.events) { $("e-event").append(el("option", {}, t)); $("sim-type").append(el("option", {}, t)); }
   for (const f of meta.functions) $("e-function").append(el("option", { value: f }, `${f} (0-${meta.ranges[f]})`));
   for (const p of meta.presets) $("e-preset").append(el("option", {}, p));
-  $("autostart").textContent = meta.autostart;
+  loadAutostart();
   cfg = await api("GET", "/api/config");
   fillSettings(); renderRules();
   await loadLog(); stream();

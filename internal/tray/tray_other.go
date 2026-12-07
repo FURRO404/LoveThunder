@@ -15,6 +15,9 @@ type Options struct {
 	Status func() Status
 	Open   func()
 	Quit   func()
+
+	Autostart    func() bool
+	SetAutostart func(on bool) error
 }
 
 // Available always fails on this platform.

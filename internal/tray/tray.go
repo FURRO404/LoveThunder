@@ -18,6 +18,10 @@ type Options struct {
 	Status func() Status // polled every 2 s for the menu lines and tooltip
 	Open   func()        // "Open panel" and left-click
 	Quit   func()        // "Quit": must start the shutdown; Run returns after Stop
+
+	// Autostart reads and SetAutostart changes "Start at login"; nil hides the item.
+	Autostart    func() bool
+	SetAutostart func(on bool) error
 }
 
 // Run shows the tray icon and blocks until Stop is called.
@@ -50,6 +54,12 @@ func setup(o Options) {
 	stopLine.Disable()
 	stopLine.Hide()
 	systray.AddSeparator()
+	var login *systray.MenuItem
+	loginCh := make(<-chan struct{})
+	if o.Autostart != nil && o.SetAutostart != nil {
+		login = systray.AddMenuItemCheckbox(AutostartLabel, "Start Love Thunder in the background when you log in", o.Autostart())
+		loginCh = login.ClickedCh
+	}
 	quit := systray.AddMenuItem("Quit", "Stop the toy and exit")
 
 	var last Status
@@ -69,6 +79,16 @@ func setup(o Options) {
 		}
 		systray.SetTooltip(s.Tooltip())
 	}
+	syncLogin := func() {
+		if login == nil {
+			return
+		}
+		if o.Autostart() {
+			login.Check()
+		} else {
+			login.Uncheck()
+		}
+	}
 	update()
 
 	go func() {
@@ -82,8 +102,16 @@ func setup(o Options) {
 				quit.Disable()
 				quit.SetTitle("Quitting...")
 				o.Quit()
+			case <-loginCh:
+				go func(on bool) {
+					if err := o.SetAutostart(on); err != nil {
+						log.Printf("tray: start at login: %v", err)
+					}
+					syncLogin()
+				}(!login.Checked())
 			case <-t.C:
 				update()
+				syncLogin()
 			}
 		}
 	}()

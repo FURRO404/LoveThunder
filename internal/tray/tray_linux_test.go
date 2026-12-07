@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,11 +100,26 @@ func TestTrayOnPrivateBus(t *testing.T) {
 	opened := make(chan struct{}, 4)
 	quit := make(chan struct{}, 1)
 	ran := make(chan struct{})
+	var loginMu sync.Mutex
+	loginOn := false
+	loginSet := make(chan bool, 4)
 	go func() {
 		Run(Options{
 			Status: func() Status { return Status{WTConnected: true, ToyMock: true} },
 			Open:   func() { opened <- struct{}{} },
 			Quit:   func() { quit <- struct{}{} },
+			Autostart: func() bool {
+				loginMu.Lock()
+				defer loginMu.Unlock()
+				return loginOn
+			},
+			SetAutostart: func(on bool) error {
+				loginMu.Lock()
+				loginOn = on
+				loginMu.Unlock()
+				loginSet <- on
+				return nil
+			},
 		})
 		close(ran)
 	}()
@@ -145,7 +161,7 @@ func TestTrayOnPrivateBus(t *testing.T) {
 	}
 	ids := map[string]int32{}
 	labels(root, ids)
-	for _, l := range []string{"Open panel", "War Thunder: connected", "Toy: dry-run (no toy)", "Quit"} {
+	for _, l := range []string{"Open panel", "War Thunder: connected", "Toy: dry-run (no toy)", AutostartLabel, "Quit"} {
 		if _, ok := ids[l]; !ok {
 			t.Errorf("menu has no %q (have %v)", l, ids)
 		}
@@ -158,6 +174,15 @@ func TestTrayOnPrivateBus(t *testing.T) {
 	}
 	click("Open panel")
 	wait(t, opened, "Open panel did nothing")
+	click(AutostartLabel)
+	select {
+	case on := <-loginSet:
+		if !on {
+			t.Fatal("first click on Start at login must turn it on")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start at login did nothing")
+	}
 	click("Quit")
 	wait(t, quit, "Quit did nothing")
 

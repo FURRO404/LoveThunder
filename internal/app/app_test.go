@@ -184,3 +184,28 @@ func TestNoSecretsInResponses(t *testing.T) {
 		}
 	}
 }
+
+type fakeAutostart struct{ on bool }
+
+func (f *fakeAutostart) Enabled() (bool, error) { return f.on, nil }
+func (f *fakeAutostart) Set(on bool) error      { f.on = on; return nil }
+func (f *fakeAutostart) Method() string         { return "fake" }
+
+func TestAutostartAPI(t *testing.T) {
+	a, h := newTest(t)
+	host := "127.0.0.1:8112"
+	if w := do(h, "GET", "/api/autostart", "", false, host); !strings.Contains(w.Body.String(), `"supported":false`) {
+		t.Fatalf("no manager: %s", w.Body)
+	}
+	if w := do(h, "PUT", "/api/autostart", `{"enabled":true}`, true, host); w.Code != 502 {
+		t.Fatalf("unsupported set: %d", w.Code)
+	}
+	f := &fakeAutostart{}
+	a.Autostart = f
+	if w := do(h, "PUT", "/api/autostart", `{"enabled":true}`, false, host); w.Code != 403 || f.on {
+		t.Fatal("autostart change without the CSRF header")
+	}
+	if w := do(h, "PUT", "/api/autostart", `{"enabled":true}`, true, host); w.Code != 200 || !f.on || !strings.Contains(w.Body.String(), `"enabled":true`) {
+		t.Fatalf("set: %d %s", w.Code, w.Body)
+	}
+}

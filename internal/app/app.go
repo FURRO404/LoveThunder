@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"lovethunder/internal/autostart"
 	"lovethunder/internal/config"
 	"lovethunder/internal/lovense"
 	"lovethunder/internal/redact"
@@ -41,6 +42,8 @@ type LovenseStatus struct {
 type App struct {
 	Path      string
 	ForceMock bool
+	Autostart autostart.Manager // nil when this system has no autostart support
+	asMu      sync.Mutex        // one autostart change at a time (the portal may show a dialog)
 
 	mu      sync.Mutex
 	cfg     config.Config
@@ -359,3 +362,39 @@ func (a *App) SetBind(b string) { a.mu.Lock(); a.bind = b; a.mu.Unlock() }
 
 // PanelPort returns the configured panel port.
 func (a *App) PanelPort() int { a.mu.Lock(); defer a.mu.Unlock(); return a.cfg.PanelPort }
+
+// AutostartStatus is the login-start state for the panel.
+type AutostartStatus struct {
+	Supported bool   `json:"supported"`
+	Enabled   bool   `json:"enabled"`
+	Method    string `json:"method,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// AutostartState reads the current autostart setting.
+func (a *App) AutostartState() AutostartStatus {
+	if a.Autostart == nil {
+		return AutostartStatus{}
+	}
+	on, err := a.Autostart.Enabled()
+	return AutostartStatus{Supported: true, Enabled: on, Method: a.Autostart.Method(), Error: errString(err)}
+}
+
+// SetAutostart turns start-at-login on or off.
+func (a *App) SetAutostart(on bool) error {
+	if a.Autostart == nil {
+		return autostart.ErrUnsupported
+	}
+	a.asMu.Lock()
+	defer a.asMu.Unlock()
+	if err := a.Autostart.Set(on); err != nil {
+		a.Logf("error", "autostart: %v", err)
+		return err
+	}
+	state := "off"
+	if on {
+		state = "on"
+	}
+	a.Logf("info", "start at login turned %s (%s)", state, a.Autostart.Method())
+	return nil
+}

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"lovethunder/internal/app"
+	"lovethunder/internal/autostart"
 	"lovethunder/internal/config"
 	"lovethunder/internal/instance"
 	"lovethunder/internal/paths"
@@ -79,6 +80,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if m, err := autostart.New(dirs.State); err == nil {
+		a.Autostart = m
+	}
 	p := a.PanelPort()
 	if *port != 0 {
 		p = *port
@@ -135,11 +139,16 @@ func main() {
 		} else {
 			// Stop the tray only after Run has sent Stop to the toys.
 			go func() { <-ctx.Done(); <-done; tray.Stop() }()
-			tray.Run(tray.Options{
+			opts := tray.Options{
 				Status: func() tray.Status { return trayStatus(a) },
 				Open:   func() { openBrowser(url) },
 				Quit:   quit,
-			})
+			}
+			if a.Autostart != nil {
+				opts.Autostart = func() bool { return a.AutostartState().Enabled }
+				opts.SetAutostart = a.SetAutostart
+			}
+			tray.Run(opts)
 		}
 	}
 

@@ -10,7 +10,7 @@ command: lovethunder
 finish-args:
   # localhost: War Thunder 8111, Lovense Remote 30010, the panel; LAN: Game Mode on a phone
   - --share=network
-  # open the panel in the browser through the portal
+  # portals: open the panel in the browser (OpenURI) and start at login (Background)
   - --talk-name=org.freedesktop.portal.Desktop
   # tray icon (StatusNotifierItem); without it the app runs headless
   - --talk-name=org.kde.StatusNotifierWatcher

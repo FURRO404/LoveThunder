@@ -50,7 +50,6 @@ func (a *App) Handler() http.Handler {
 			"ranges":    lovense.FunctionMax,
 			"presets":   lovense.Presets,
 			"os":        runtime.GOOS,
-			"autostart": autostartHelp(),
 		})
 	})
 	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.Config()) })
@@ -101,6 +100,20 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/toys/refresh", func(w http.ResponseWriter, r *http.Request) {
 		a.RefreshToys()
 		writeJSON(w, map[string]any{"ok": true})
+	})
+	mux.HandleFunc("GET /api/autostart", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.AutostartState()) })
+	mux.HandleFunc("PUT /api/autostart", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Enabled bool `json:"enabled"`
+		}
+		if !readJSON(w, r, &b) {
+			return
+		}
+		if err := a.SetAutostart(b.Enabled); err != nil {
+			httpErr(w, http.StatusBadGateway, err)
+			return
+		}
+		writeJSON(w, a.AutostartState())
 	})
 	mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.Logs()) })
 	mux.HandleFunc("GET /api/stream", a.stream)
@@ -223,14 +236,4 @@ func errString(err error) string {
 		return ""
 	}
 	return err.Error()
-}
-
-func autostartHelp() string {
-	switch runtime.GOOS {
-	case "windows":
-		return "The installer can add a Startup shortcut. By hand: press Win+R, type shell:startup, and put a shortcut to LoveThunder.exe there."
-	case "darwin":
-		return "Add LoveThunder to System Settings > General > Login Items."
-	}
-	return "Flatpak: copy packaging/linux/io.github.lovethunder.LoveThunder.desktop to ~/.config/autostart/. Plain binary: install packaging/linux/lovethunder.service to ~/.config/systemd/user/ and run: systemctl --user enable --now lovethunder"
 }

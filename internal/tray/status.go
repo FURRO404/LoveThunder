@@ -61,3 +61,6 @@ func (s Status) Tooltip() string {
 
 // StopLine is shown while STOP is latched.
 const StopLine = "Output: STOPPED (re-arm in the panel)"
+
+// AutostartLabel is the tray checkbox for start at login.
+const AutostartLabel = "Start at login"

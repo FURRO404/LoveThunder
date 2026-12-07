@@ -33,7 +33,12 @@ Name: "{group}\Love Thunder"; Filename: "{app}\LoveThunder.exe"; Parameters: "-o
 Name: "{group}\Love Thunder (console, for debugging)"; Filename: "{app}\LoveThunder-console.exe"; Parameters: "-open"
 Name: "{group}\Uninstall Love Thunder"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Love Thunder"; Filename: "{app}\LoveThunder.exe"; Parameters: "-open"; Tasks: desktopicon
-Name: "{userstartup}\Love Thunder"; Filename: "{app}\LoveThunder.exe"; Tasks: autostart
+
+[Registry]
+; same HKCU Run value the in-app "Start at login" toggle uses
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "LoveThunder"; ValueData: """{app}\LoveThunder.exe"""; Flags: uninsdeletevalue; Tasks: autostart
+; remove the value on uninstall even when it was turned on from the app
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "LoveThunder"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 Filename: "{app}\LoveThunder.exe"; Parameters: "-open"; Description: "Start Love Thunder now"; Flags: nowait postinstall skipifsilent
