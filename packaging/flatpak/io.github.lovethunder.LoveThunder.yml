@@ -12,6 +12,8 @@ finish-args:
   - --share=network
   # open the panel in the browser through the portal
   - --talk-name=org.freedesktop.portal.Desktop
+  # tray icon (StatusNotifierItem); without it the app runs headless
+  - --talk-name=org.kde.StatusNotifierWatcher
 build-options:
   append-path: /usr/lib/sdk/golang/bin
   env:
@@ -21,13 +23,13 @@ modules:
   - name: lovethunder
     buildsystem: simple
     build-options:
-      # stdlib only: no module downloads, so the sandboxed build needs no network
+      # modules are vendored (vendor/): no downloads, so the sandboxed build needs no network
       env:
         GOCACHE: /run/build/lovethunder/.gocache
         GOPATH: /run/build/lovethunder/.gopath
         GOTOOLCHAIN: local
     build-commands:
-      - go build -ldflags "-s -w -X lovethunder/internal/app.Version=0.1.0" -o lovethunder ./cmd/lovethunder
+      - go build -mod=vendor -ldflags "-s -w -X lovethunder/internal/app.Version=0.1.0" -o lovethunder ./cmd/lovethunder
       - install -Dm755 lovethunder /app/bin/lovethunder
       - install -Dm644 packaging/linux/io.github.lovethunder.LoveThunder.desktop /app/share/applications/io.github.lovethunder.LoveThunder.desktop
       - install -Dm644 packaging/linux/io.github.lovethunder.LoveThunder.svg /app/share/icons/hicolor/scalable/apps/io.github.lovethunder.LoveThunder.svg

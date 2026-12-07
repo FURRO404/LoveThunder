@@ -3,6 +3,8 @@
 #           systemctl --user daemon-reload
 #           systemctl --user enable --now lovethunder
 # Flatpak users: change ExecStart to  /usr/bin/flatpak run io.github.lovethunder.LoveThunder
+# It shows a tray icon when the desktop has a tray host, else it runs headless.
+# Add -no-tray to ExecStart to never show the icon.
 [Unit]
 Description=Love Thunder (War Thunder -> Lovense bridge)
 After=network-online.target
